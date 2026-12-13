@@ -68,14 +68,11 @@ export function useAuth() {
 
   const login = async () => {
     try {
-      console.log("Login initiated");
       setError(null);
-      setLoading(true);
-      await signInWithGoogle();
+      return await signInWithGoogle();
     } catch (err) {
       console.error("❌ Login error:", err);
       setError(err instanceof Error ? err.message : "Failed to sign in");
-      setLoading(false);
       throw err;
     }
   };

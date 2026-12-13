@@ -27,6 +27,8 @@ export default function LoginPage() {
     try {
       await login();
     } catch {
+      // error is displayed via useAuth().error
+    } finally {
       setSigningIn(false);
     }
   };

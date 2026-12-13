@@ -1,7 +1,11 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "tw-animate-css";
 
 @theme inline {
+  --font-sans: var(--font-open-runde), -apple-system, BlinkMacSystemFont, "SF Pro Rounded", sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
@@ -29,103 +33,196 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* Light Pastel Editorial Palette */
+    --background: 252 33% 97%; /* #F6F5FA */
+    --foreground: 206 17% 8%; /* #111518 */
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 206 17% 8%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
-    --radius: 0.5rem;
+    --popover-foreground: 206 17% 8%;
+    --primary: 206 17% 8%; /* Crisp ink black */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 255 55% 94%;
+    --secondary-foreground: 206 17% 8%;
+    --muted: 250 20% 93%;
+    --muted-foreground: 240 6% 42%;
+    --accent: 262 78% 91%; /* Soft lavender */
+    --accent-foreground: 206 17% 8%;
+    --destructive: 0 78% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 250 18% 89%;
+    --input: 250 18% 89%;
+    --ring: 262 65% 65%;
+    --radius: 1.25rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    /* Matching Soft-Dark Pastel Palette */
+    --background: 248 18% 9%; /* #13121A */
+    --foreground: 250 30% 96%; /* #F4F3FA */
+    --card: 248 16% 13%; /* #1C1B26 */
+    --card-foreground: 250 30% 96%;
+    --popover: 248 16% 13%;
+    --popover-foreground: 250 30% 96%;
+    --primary: 262 75% 88%; /* Soft lavender highlight in dark mode */
+    --primary-foreground: 206 17% 8%;
+    --secondary: 250 14% 18%;
+    --secondary-foreground: 250 30% 96%;
+    --muted: 250 14% 18%;
+    --muted-foreground: 250 10% 66%;
+    --accent: 262 28% 24%;
+    --accent-foreground: 250 30% 96%;
+    --destructive: 0 65% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 250 14% 21%;
+    --input: 250 14% 21%;
+    --ring: 262 65% 75%;
   }
 }
 
 @layer base {
   * {
     @apply border-border;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html {
+    scroll-behavior: smooth;
+    overscroll-behavior-y: none;
+    font-family: var(--font-open-runde), -apple-system, BlinkMacSystemFont, sans-serif;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "ss01" on, "cv01" on;
   }
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
+/* ============================================
+   Apple Liquid Glass & Glassmorphism Surfaces
+   ============================================ */
+.liquid-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(255, 255, 255, 0.72) 100%
+  );
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(17, 21, 24, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(17, 21, 24, 0.04),
+    0 10px 30px -8px rgba(17, 21, 24, 0.1),
+    0 2px 6px rgba(17, 21, 24, 0.04);
+}
+
+.dark .liquid-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(36, 34, 49, 0.78) 0%,
+    rgba(24, 23, 34, 0.66) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 14px 38px -8px rgba(0, 0, 0, 0.52);
+}
+
+.liquid-glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(248, 247, 253, 0.74) 100%
+  );
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1px rgba(17, 21, 24, 0.05),
+    0 16px 40px -10px rgba(17, 21, 24, 0.16),
+    0 4px 12px rgba(17, 21, 24, 0.06);
+}
+
+.dark .liquid-glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(40, 38, 54, 0.84) 0%,
+    rgba(26, 25, 36, 0.76) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.16),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.4),
+    0 18px 42px -10px rgba(0, 0, 0, 0.6);
+}
+
+.liquid-glass-button {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 4px 14px rgba(17, 21, 24, 0.06);
+}
+
+.dark .liquid-glass-button {
+  background: rgba(34, 33, 46, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+/* Iconic diagonal hatched bar fill from reference design */
+.hatch-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 21, 24, 0.72) 0px,
+    rgba(17, 21, 24, 0.72) 1.75px,
+    transparent 1.75px,
+    transparent 5.5px
+  );
+}
+
+.dark .hatch-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(226, 214, 250, 0.55) 0px,
+    rgba(226, 214, 250, 0.55) 1.75px,
+    transparent 1.75px,
+    transparent 5.5px
+  );
+}
+
+/* Hide scrollbars on horizontal carousels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* PWA safe area helpers */
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+@keyframes floatSlow {
+  0%,
+  100% {
+    transform: translateY(0px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  50% {
+    transform: translateY(-6px);
   }
 }
 
-@keyframes scaleIn {
-  from {
-    opacity: 0;
-    transform: scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-fade-in {
-  animation: fadeIn 0.3s ease-out;
-}
-.animate-scale-in {
-  animation: scaleIn 0.2s ease-out;
-}
-
-html {
-  scroll-behavior: smooth;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  @apply bg-muted;
-}
-::-webkit-scrollbar-thumb {
-  @apply bg-muted-foreground/30 rounded-full;
-}
-::-webkit-scrollbar-thumb:hover {
-  @apply bg-muted-foreground/50;
+.animate-float-slow {
+  animation: floatSlow 5s ease-in-out infinite;
 }

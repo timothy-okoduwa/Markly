@@ -3,21 +3,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Tracker, TrackerShape } from "@/lib/types";
+import { Tracker, TrackerInput } from "@/lib/types";
 import { TrackerService } from "@/services/tracker.service";
 import { EntryService } from "@/services/entry.service";
 import { subscribeToDocuments, COLLECTIONS } from "@/lib/firebase/firestore";
 import { useAuth } from "./use-auth";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 
 export function useTrackers() {
   const { user } = useAuth();
-  const { toast } = useToast();
   const [trackers, setTrackers] = useState<Tracker[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Real-time subscription to trackers
   useEffect(() => {
     if (!user) {
       setTrackers([]);
@@ -27,7 +25,6 @@ export function useTrackers() {
 
     setLoading(true);
 
-    // Subscribe to real-time updates for user's trackers
     const unsubscribe = subscribeToDocuments<Tracker>(
       COLLECTIONS.TRACKERS,
       [{ field: "userId", operator: "==", value: user.uid }],
@@ -40,91 +37,52 @@ export function useTrackers() {
       "asc",
     );
 
-    // Cleanup subscription on unmount
     return () => unsubscribe();
   }, [user]);
 
-  const createTracker = async (
-    title: string,
-    color: string,
-    shape: TrackerShape,
-  ): Promise<string | null> => {
+  const createTracker = async (input: TrackerInput): Promise<string | null> => {
     if (!user) return null;
 
     try {
-      const trackerId = await TrackerService.createTracker(
-        user.uid,
-        title,
-        color,
-        shape,
-      );
-      // No need to manually reload - onSnapshot will update automatically
-      toast({
-        title: "Success",
-        description: `"${title}" tracker created!`,
-      });
+      const trackerId = await TrackerService.createTracker(user.uid, input);
+      toast.success(`"${input.title}" added to your habits`);
       return trackerId;
     } catch (err) {
       const errorMessage =
-        err instanceof Error ? err.message : "Failed to create tracker";
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      });
+        err instanceof Error ? err.message : "Failed to create habit";
+      toast.error(errorMessage);
       return null;
     }
   };
 
   const updateTracker = async (
     trackerId: string,
-    updates: Partial<Pick<Tracker, "title" | "color" | "shape">>,
+    updates: Partial<TrackerInput>,
   ): Promise<void> => {
     try {
       await TrackerService.updateTracker(trackerId, updates);
-      // No need to manually reload - onSnapshot will update automatically
-      toast({
-        title: "Success",
-        description: "Tracker updated!",
-      });
+      toast.success("Habit updated");
     } catch (err) {
       const errorMessage =
-        err instanceof Error ? err.message : "Failed to update tracker";
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      });
+        err instanceof Error ? err.message : "Failed to update habit";
+      toast.error(errorMessage);
     }
   };
 
   const deleteTracker = async (trackerId: string): Promise<void> => {
     try {
-      // Delete all entries first
       await EntryService.deleteTrackerEntries(trackerId);
-      // Then delete the tracker
       await TrackerService.deleteTracker(trackerId);
-      // No need to manually reload - onSnapshot will update automatically
-      toast({
-        title: "Success",
-        description: "Tracker deleted",
-      });
+      toast.success("Habit deleted");
     } catch (err) {
       const errorMessage =
-        err instanceof Error ? err.message : "Failed to delete tracker";
-      toast({
-        title: "Error",
-        description: errorMessage,
-        variant: "destructive",
-      });
+        err instanceof Error ? err.message : "Failed to delete habit";
+      toast.error(errorMessage);
     }
   };
 
   const refetch = async () => {
-    // With onSnapshot, refetch is not needed as updates are automatic
-    // But keeping this for compatibility
     if (!user) return;
-
     try {
       const data = await TrackerService.getUserTrackers(user.uid);
       setTrackers(data);

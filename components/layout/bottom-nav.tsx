@@ -1,151 +1,142 @@
 // components/layout/bottom-nav.tsx
-
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { cn } from "@/lib/utils";
-import { Home, Calendar, BarChart3, Settings, Plus } from "lucide-react";
-import { motion } from "framer-motion";
 import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { motion } from "framer-motion";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Home,
+  LayoutGrid,
+  Plus,
+  CalendarDays,
+  BarChart3,
+  Droplets,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 import { TrackerForm } from "@/components/trackers/tracker-form";
 import { useTrackers } from "@/hooks/use-trackers";
-import { TrackerShape } from "@/lib/types";
-
-const navItems = [
-  {
-    href: "/dashboard",
-    label: "Home",
-    icon: Home,
-  },
-  {
-    href: "/calendar",
-    label: "Calendar",
-    icon: Calendar,
-  },
-  // "Add" is handled separately as a centered floating button
-  {
-    href: "/stats",
-    label: "Stats",
-    icon: BarChart3,
-  },
-  {
-    href: "/settings",
-    label: "Settings",
-    icon: Settings,
-  },
-];
+import { useUserPrefs } from "@/hooks/use-user-prefs";
+import { SPRING_SNAPPY } from "@/components/motion/primitives";
+import { TrackerInput } from "@/lib/types";
 
 export function BottomNav() {
   const pathname = usePathname();
-  const router = useRouter();
+  const [createOpen, setCreateOpen] = useState(false);
   const { createTracker } = useTrackers();
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const { showCycleTracker } = useUserPrefs();
 
-  const handleCreate = async (
-    title: string,
-    color: string,
-    shape: TrackerShape,
-  ) => {
-    await createTracker(title, color, shape);
-    setIsAddOpen(false);
+  // Hide floating nav during full-screen onboarding
+  if (pathname.startsWith("/onboarding")) {
+    return null;
+  }
+
+  const handleCreate = async (input: TrackerInput) => {
+    await createTracker(input);
+  };
+
+  const navItems = [
+    { href: "/dashboard", label: "Home", icon: Home },
+    { href: "/trackers", label: "Explore", icon: LayoutGrid },
+    showCycleTracker
+      ? { href: "/cycle", label: "Cycle", icon: Droplets }
+      : { href: "/calendar", label: "Calendar", icon: CalendarDays },
+    { href: "/stats", label: "Stats", icon: BarChart3 },
+  ];
+
+  const isActive = (href: string) => {
+    if (href === "/dashboard") return pathname === "/dashboard";
+    return pathname.startsWith(href);
   };
 
   return (
     <>
-      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-md border-t md:hidden">
-        <div className="flex items-center justify-around h-16 px-2">
+      <nav
+        aria-label="Primary navigation"
+        className="fixed bottom-0 left-0 right-0 z-50 flex justify-center pointer-events-none px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="liquid-glass-pill pointer-events-auto flex items-center gap-1 rounded-[30px] px-2.5 py-2">
           {navItems.slice(0, 2).map((item) => {
-            const isActive =
-              pathname === item.href || pathname.startsWith(item.href + "/");
             const Icon = item.icon;
+            const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-label={item.label}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full",
-                  "transition-colors duration-200",
-                  isActive
-                    ? "text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                  "relative flex items-center justify-center h-11 w-12 rounded-[20px] transition-colors",
+                  active
+                    ? "text-white dark:text-[#111518]"
+                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100",
                 )}
               >
-                {isActive && (
-                  <motion.div
-                    layoutId="bottom-nav-indicator"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-foreground rounded-full"
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                {active && (
+                  <motion.span
+                    layoutId="bottom-nav-active-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-[20px] bg-[#111518] dark:bg-[#E2D6FA] shadow-sm"
                   />
                 )}
-                <Icon className="h-5 w-5" />
-                <span className="text-[10px] font-medium">{item.label}</span>
+                <Icon
+                  className="relative z-10 h-[20px] w-[20px]"
+                  strokeWidth={active ? 2.2 : 1.8}
+                />
               </Link>
             );
           })}
 
-          {/* Center Add Button */}
-          <div className="flex-1 flex items-center justify-center h-full">
-            <motion.button
-              type="button"
-              onClick={() => setIsAddOpen(true)}
-              whileTap={{ scale: 0.9 }}
-              className="relative -mt-5 h-12 w-12 rounded-full bg-foreground text-background flex items-center justify-center shadow-lg hover:shadow-xl transition-shadow"
-            >
-              <Plus className="h-5 w-5" />
-            </motion.button>
-          </div>
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.9 }}
+            transition={SPRING_SNAPPY}
+            onClick={() => setCreateOpen(true)}
+            aria-label="Create new habit"
+            className="flex items-center justify-center h-11 w-12 rounded-[20px] bg-[#E2D6FA] text-[#111518] dark:bg-[#3A2E57] dark:text-[#F4F3FA] shadow-xs mx-0.5"
+          >
+            <Plus className="h-[21px] w-[21px]" strokeWidth={2.4} />
+          </motion.button>
 
           {navItems.slice(2).map((item) => {
-            const isActive =
-              pathname === item.href || pathname.startsWith(item.href + "/");
             const Icon = item.icon;
+            const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-label={item.label}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full",
-                  "transition-colors duration-200",
-                  isActive
-                    ? "text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                  "relative flex items-center justify-center h-11 w-12 rounded-[20px] transition-colors",
+                  active
+                    ? "text-white dark:text-[#111518]"
+                    : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100",
                 )}
               >
-                {isActive && (
-                  <motion.div
-                    layoutId="bottom-nav-indicator"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-foreground rounded-full"
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                {active && (
+                  <motion.span
+                    layoutId="bottom-nav-active-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-[20px] bg-[#111518] dark:bg-[#E2D6FA] shadow-sm"
                   />
                 )}
-                <Icon className="h-5 w-5" />
-                <span className="text-[10px] font-medium">{item.label}</span>
+                <Icon
+                  className="relative z-10 h-[20px] w-[20px]"
+                  strokeWidth={active ? 2.2 : 1.8}
+                />
               </Link>
             );
           })}
         </div>
       </nav>
 
-      {/* Add Tracker Dialog (triggered by center + button) */}
-      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New Habit</DialogTitle>
-          </DialogHeader>
-          <TrackerForm
-            onSubmit={handleCreate}
-            onCancel={() => setIsAddOpen(false)}
-            submitLabel="Add Habit"
-          />
-        </DialogContent>
-      </Dialog>
+      <TrackerForm
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onSubmit={handleCreate}
+      />
     </>
   );
 }

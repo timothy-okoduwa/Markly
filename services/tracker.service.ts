@@ -8,21 +8,44 @@ import {
   queryDocuments,
   COLLECTIONS,
 } from "@/lib/firebase/firestore";
-import { Tracker, TrackerShape } from "@/lib/types";
+import { Tracker, TrackerInput } from "@/lib/types";
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result as Partial<T>;
+}
 
 export class TrackerService {
   static async createTracker(
     userId: string,
-    title: string,
-    color: string,
-    shape: TrackerShape,
+    input: TrackerInput,
   ): Promise<string> {
-    const trackerId = await createDocument<Tracker>(COLLECTIONS.TRACKERS, {
+    const clean = stripUndefined({
       userId,
-      title,
-      color,
-      shape,
-    } as Omit<Tracker, "id">);
+      title: input.title,
+      color: input.color,
+      shape: input.shape || "circle",
+      icon: input.icon,
+      pastelTheme: input.pastelTheme,
+      category: input.category,
+      goalCount: input.goalCount ?? 1,
+      unit: input.unit,
+      frequencyDays: input.frequencyDays,
+      reminderTime: input.reminderTime,
+      reminderEnabled: input.reminderEnabled ?? false,
+      notes: input.notes,
+      durationDays: input.durationDays,
+    });
+
+    const trackerId = await createDocument<Tracker>(
+      COLLECTIONS.TRACKERS,
+      clean as Omit<Tracker, "id">,
+    );
 
     return trackerId;
   }
@@ -42,9 +65,10 @@ export class TrackerService {
 
   static async updateTracker(
     trackerId: string,
-    updates: Partial<Pick<Tracker, "title" | "color" | "shape">>,
+    updates: Partial<TrackerInput>,
   ): Promise<void> {
-    await updateDocument(COLLECTIONS.TRACKERS, trackerId, updates);
+    const clean = stripUndefined(updates as Record<string, unknown>);
+    await updateDocument(COLLECTIONS.TRACKERS, trackerId, clean);
   }
 
   static async deleteTracker(trackerId: string): Promise<void> {

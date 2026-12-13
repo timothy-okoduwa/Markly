@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   query,
@@ -22,6 +23,23 @@ export const COLLECTIONS = {
   USERS: "users",
   TRACKERS: "trackers",
   ENTRIES: "entries",
+  PUSH_SUBSCRIPTIONS: "pushSubscriptions",
+};
+
+export const setDocument = async (
+  collectionName: string,
+  documentId: string,
+  data: Record<string, unknown>,
+): Promise<void> => {
+  const docRef = doc(db, collectionName, documentId);
+  await setDoc(
+    docRef,
+    {
+      ...data,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
 };
 
 // Generic Firestore operations

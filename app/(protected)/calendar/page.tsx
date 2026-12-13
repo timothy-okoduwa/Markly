@@ -1,387 +1,394 @@
 // app/(protected)/calendar/page.tsx
-
 "use client";
 
 import { useState, useMemo } from "react";
+import Link from "next/link";
 import { useTrackers } from "@/hooks/use-trackers";
 import { useAllEntries } from "@/hooks/use-all-entries";
-import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
+import { getTrackerPastelTheme, getTrackerEmoji } from "@/lib/constants";
+import { MotionPage } from "@/components/motion/primitives";
 import {
   format,
   startOfWeek,
   endOfWeek,
+  startOfMonth,
+  endOfMonth,
   eachDayOfInterval,
   addWeeks,
   subWeeks,
-  isSameDay,
-  isToday,
-  getMonth,
-  getYear,
-  startOfMonth,
-  endOfMonth,
   addMonths,
   subMonths,
-  eachWeekOfInterval,
+  getDay,
+  isSameDay,
+  isAfter,
+  startOfDay,
 } from "date-fns";
-import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
-import { DAYS_OF_WEEK_SHORT } from "@/lib/constants";
 import {
-  Droplets,
-  BookOpen,
-  Phone,
-  Globe,
-  Dumbbell,
-  Footprints,
-  Sparkles,
-  Pencil,
-  Leaf,
-  Moon,
-  Sparkle,
-  DollarSign,
-  Music,
-  Code,
-  Activity,
-  CheckCircle,
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Plus,
 } from "lucide-react";
-import { HABIT_ICON_KEYWORDS, DEFAULT_HABIT_ICON } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 
-const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
-  droplets: Droplets,
-  "book-open": BookOpen,
-  phone: Phone,
-  globe: Globe,
-  dumbbell: Dumbbell,
-  footprints: Footprints,
-  sparkles: Sparkles,
-  pencil: Pencil,
-  leaf: Leaf,
-  moon: Moon,
-  sparkle: Sparkle,
-  "dollar-sign": DollarSign,
-  music: Music,
-  code: Code,
-  activity: Activity,
-  "check-circle": CheckCircle,
-  pill: ({ className }) => <span className={className}>💊</span>,
-};
-
-function getIconForTitle(
-  title: string,
-): React.ComponentType<{ className?: string }> {
-  const lower = title.toLowerCase();
-  for (const { keywords, icon } of HABIT_ICON_KEYWORDS) {
-    if (keywords.some((kw) => lower.includes(kw)))
-      return ICON_MAP[icon] || ICON_MAP[DEFAULT_HABIT_ICON];
-  }
-  return ICON_MAP[DEFAULT_HABIT_ICON];
-}
-
-type ViewMode = "week" | "month";
+const WEEKDAY_COLS = [
+  { key: "sun", short: "S" },
+  { key: "mon", short: "M" },
+  { key: "tue", short: "T" },
+  { key: "wed", short: "W" },
+  { key: "thu", short: "T" },
+  { key: "fri", short: "F" },
+  { key: "sat", short: "S" },
+];
 
 export default function CalendarPage() {
   const { trackers, loading: trackersLoading } = useTrackers();
   const {
-    allTrackerEntries,
     loading: entriesLoading,
-    isDateMarkedForTracker,
+    getCountForDate,
+    toggleEntryForDate,
   } = useAllEntries(trackers);
-  const [viewMode, setViewMode] = useState<ViewMode>("week");
-  const [currentDate, setCurrentDate] = useState(new Date());
 
-  const loading = trackersLoading || entriesLoading;
+  const today = useMemo(() => startOfDay(new Date()), []);
+  const [view, setView] = useState<"month" | "week">("month");
+  const [cursor, setCursor] = useState<Date>(today);
+  const [selectedDate, setSelectedDate] = useState<Date>(today);
 
-  // --- WEEK VIEW DATA ---
-  const weekData = useMemo(() => {
-    const weekStart = startOfWeek(currentDate, { weekStartsOn: 0 });
-    const weekEnd = endOfWeek(currentDate, { weekStartsOn: 0 });
-    const days = eachDayOfInterval({ start: weekStart, end: weekEnd });
-    return days;
-  }, [currentDate]);
+  const selectedDateStr = format(selectedDate, "yyyy-MM-dd");
 
-  const weekLabel = useMemo(() => {
-    const s = weekData[0];
-    const e = weekData[6];
-    if (getMonth(s) === getMonth(e)) {
-      return `${format(s, "MMM")} ${format(s, "d")} - ${format(e, "d")}`;
-    }
-    return `${format(s, "MMM d")} - ${format(e, "MMM d")}`;
-  }, [weekData]);
+  const weekDays = useMemo(() => {
+    const start = startOfWeek(cursor, { weekStartsOn: 1 });
+    const end = endOfWeek(cursor, { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end });
+  }, [cursor]);
 
-  // --- MONTH VIEW DATA ---
-  const monthData = useMemo(() => {
-    const mStart = startOfMonth(currentDate);
-    const mEnd = endOfMonth(currentDate);
-    // Get all weeks that overlap this month
-    const firstWeekStart = startOfWeek(mStart, { weekStartsOn: 0 });
-    const lastWeekEnd = endOfWeek(mEnd, { weekStartsOn: 0 });
-    const allDays = eachDayOfInterval({
-      start: firstWeekStart,
-      end: lastWeekEnd,
+  const monthDays = useMemo(() => {
+    return eachDayOfInterval({
+      start: startOfMonth(cursor),
+      end: endOfMonth(cursor),
     });
+  }, [cursor]);
 
-    // chunk into weeks of 7
-    const weeks: Date[][] = [];
-    for (let i = 0; i < allDays.length; i += 7) {
-      weeks.push(allDays.slice(i, i + 7));
-    }
-    return weeks;
-  }, [currentDate]);
+  const leadingBlanks = getDay(startOfMonth(cursor));
 
-  const monthLabel = format(currentDate, "MMMM yyyy");
-
-  // Navigation
-  const goBack = () => {
-    if (viewMode === "week") setCurrentDate(subWeeks(currentDate, 1));
-    else setCurrentDate(subMonths(currentDate, 1));
+  const handlePrev = () => {
+    setCursor((d) => (view === "week" ? subWeeks(d, 1) : subMonths(d, 1)));
   };
-  const goForward = () => {
-    if (viewMode === "week") setCurrentDate(addWeeks(currentDate, 1));
-    else setCurrentDate(addMonths(currentDate, 1));
-  };
-  const goToday = () => setCurrentDate(new Date());
-  const isCurrentPeriod =
-    viewMode === "week"
-      ? isSameDay(
-          startOfWeek(currentDate, { weekStartsOn: 0 }),
-          startOfWeek(new Date(), { weekStartsOn: 0 }),
-        )
-      : getMonth(currentDate) === getMonth(new Date()) &&
-        getYear(currentDate) === getYear(new Date());
 
-  if (loading) {
-    return (
-      <div className="space-y-4 px-1">
-        <Skeleton className="h-7 w-24" />
-        <Skeleton className="h-10 w-full rounded-full" />
-        <Skeleton className="h-64 w-full rounded-xl" />
-      </div>
-    );
-  }
+  const handleNext = () => {
+    setCursor((d) => (view === "week" ? addWeeks(d, 1) : addMonths(d, 1)));
+  };
+
+  const isLoading = trackersLoading && entriesLoading;
 
   return (
-    <div className="space-y-4 px-1">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <h1 className="text-2xl font-bold tracking-tight">Calendar</h1>
-      </motion.div>
-
-      {/* View Tabs */}
-      <div className="flex bg-muted rounded-xl p-1 gap-1">
-        {(["week", "month"] as ViewMode[]).map((mode) => (
-          <button
-            key={mode}
-            onClick={() => setViewMode(mode)}
-            className={`flex-1 py-1.5 text-sm font-medium rounded-lg capitalize transition-all duration-200 ${
-              viewMode === mode
-                ? "bg-background shadow-sm text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {mode}
-          </button>
-        ))}
-      </div>
-
-      {/* Navigation Row */}
-      <div className="flex items-center justify-between">
-        <button
-          onClick={goBack}
-          className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-muted transition-colors"
+    <MotionPage className="space-y-5 pb-4">
+      {/* Top Bar */}
+      <header className="flex items-center justify-between pt-1">
+        <Link
+          href="/dashboard"
+          aria-label="Back to Home"
+          className="liquid-glass-button flex h-10 w-10 items-center justify-center rounded-full text-foreground"
         >
-          <ChevronLeft className="h-4 w-4" />
+          <ArrowLeft className="h-[18px] w-[18px]" />
+        </Link>
+
+        <h1 className="text-[17px] font-bold tracking-tight">Calendar</h1>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCursor(today);
+            setSelectedDate(today);
+          }}
+          className="liquid-glass-button rounded-full px-3.5 py-2 text-xs font-bold text-foreground active:scale-95 transition"
+        >
+          Today
         </button>
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold">
-            {viewMode === "week" ? weekLabel : monthLabel}
-          </span>
-          {!isCurrentPeriod && (
+      </header>
+
+      {/* View Toggle + Period Navigation */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="inline-flex rounded-full bg-white dark:bg-[#1C1B26] p-1 border border-black/[0.05] dark:border-white/[0.07]">
+          {(["month", "week"] as const).map((mode) => (
             <button
-              onClick={goToday}
-              className="text-muted-foreground hover:text-foreground transition-colors"
+              key={mode}
+              type="button"
+              onClick={() => setView(mode)}
+              className={cn(
+                "rounded-full px-4 py-1.5 text-xs font-semibold capitalize transition",
+                view === mode
+                  ? "bg-[#111518] text-white dark:bg-[#E2D6FA] dark:text-[#111518]"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              {mode}
             </button>
-          )}
+          ))}
         </div>
-        <button
-          onClick={goForward}
-          className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-muted transition-colors"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </button>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handlePrev}
+            aria-label={view === "week" ? "Previous week" : "Previous month"}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-[#1C1B26] border border-black/[0.04] dark:border-white/[0.07]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="text-xs font-bold min-w-[104px] text-center">
+            {view === "week"
+              ? `${format(weekDays[0], "MMM d")} – ${format(weekDays[6], "d")}`
+              : format(cursor, "MMMM yyyy")}
+          </span>
+          <button
+            type="button"
+            onClick={handleNext}
+            aria-label={view === "week" ? "Next week" : "Next month"}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-[#1C1B26] border border-black/[0.04] dark:border-white/[0.07]"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
-      {/* WEEK VIEW */}
-      {viewMode === "week" && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.2 }}
-        >
-          {/* Day headers */}
-          <div className="overflow-x-auto">
-            <div className="min-w-[320px]">
-              <div className="grid grid-cols-8 gap-1 mb-2">
-                <div className="w-24 shrink-0" /> {/* label column */}
-                {weekData.map((day, i) => (
-                  <div key={i} className="flex flex-col items-center">
-                    <span className="text-[10px] text-muted-foreground font-medium uppercase">
-                      {DAYS_OF_WEEK_SHORT[i]}
-                    </span>
-                    <span
-                      className={`text-xs font-semibold mt-0.5 h-5 w-5 flex items-center justify-center rounded-full ${
-                        isToday(day) ? "bg-foreground text-background" : ""
-                      }`}
-                    >
+      {isLoading ? (
+        <div className="h-72 rounded-[28px] bg-muted/50 animate-pulse" />
+      ) : view === "month" ? (
+        <>
+          {/* Interactive Month Grid */}
+          <section className="rounded-[28px] bg-white dark:bg-[#1C1B26] p-4 border border-black/[0.04] dark:border-white/[0.06] space-y-3">
+            <div className="grid grid-cols-7 gap-1 text-center">
+              {WEEKDAY_COLS.map((col) => (
+                <span
+                  key={col.key}
+                  className="text-[11px] font-semibold text-muted-foreground py-1"
+                >
+                  {col.short}
+                </span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5">
+              {Array.from({ length: leadingBlanks }).map((_, i) => (
+                <div key={`blank-${i}`} />
+              ))}
+              {monthDays.map((day) => {
+                const ds = format(day, "yyyy-MM-dd");
+                const isSelected = isSameDay(day, selectedDate);
+                const isTodayDate = isSameDay(day, today);
+                const future = isAfter(day, today);
+
+                const completedDots = trackers
+                  .map((t, idx) => ({
+                    id: t.id,
+                    done: getCountForDate(t.id, ds) > 0,
+                    dot: getTrackerPastelTheme(t, idx).dot,
+                  }))
+                  .filter((x) => x.done);
+
+                return (
+                  <button
+                    key={ds}
+                    type="button"
+                    disabled={future}
+                    onClick={() => setSelectedDate(day)}
+                    aria-label={`${format(day, "MMMM d, yyyy")}: ${completedDots.length} habits completed`}
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "flex flex-col items-center justify-center rounded-2xl py-2 min-h-[48px] transition active:scale-95",
+                      isSelected
+                        ? "bg-[#111518] text-white dark:bg-[#E2D6FA] dark:text-[#111518] shadow-sm"
+                        : isTodayDate
+                          ? "bg-[#E2D6FA]/60 dark:bg-[#2A223D] text-foreground"
+                          : "hover:bg-muted/60 text-foreground",
+                      future && "opacity-30 cursor-not-allowed",
+                    )}
+                  >
+                    <span className="text-xs font-semibold">
                       {format(day, "d")}
                     </span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Habit rows */}
-              {allTrackerEntries.map(({ tracker }, tIdx) => {
-                const Icon = getIconForTitle(tracker.title);
-                return (
-                  <div
-                    key={tracker.id}
-                    className="grid grid-cols-8 gap-1 items-center py-1.5 border-t border-muted/50"
-                  >
-                    <div className="w-24 shrink-0 flex items-center gap-1.5">
-                      <div
-                        className="h-6 w-6 rounded-lg flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${tracker.color}15` }}
-                      >
-                        <div style={{ color: tracker.color }}>
-                          <Icon className="h-3 w-3" />
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-medium truncate">
-                        {tracker.title}
-                      </span>
+                    <div className="flex items-center justify-center gap-0.5 mt-1 h-2">
+                      {completedDots.slice(0, 4).map((d) => (
+                        <span
+                          key={d.id}
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            backgroundColor: isSelected ? "currentColor" : d.dot,
+                          }}
+                        />
+                      ))}
                     </div>
-                    {weekData.map((day, dIdx) => {
-                      const dateStr = format(day, "yyyy-MM-dd");
-                      const marked = isDateMarkedForTracker(
-                        tracker.id,
-                        dateStr,
-                      );
-                      return (
-                        <div key={dIdx} className="flex justify-center">
-                          <div
-                            className={`h-6 w-6 rounded-md transition-colors ${
-                              marked ? "" : "bg-muted/40"
-                            }`}
-                            style={
-                              marked ? { backgroundColor: tracker.color } : {}
-                            }
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
+                  </button>
                 );
               })}
             </div>
-          </div>
-        </motion.div>
-      )}
+          </section>
 
-      {/* MONTH VIEW */}
-      {viewMode === "month" && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.2 }}
-        >
-          <div className="grid grid-cols-2 gap-3">
-            {allTrackerEntries.map(({ tracker }, tIdx) => {
-              const Icon = getIconForTitle(tracker.title);
-              // Get the 4-5 weeks of this month for mini heatmap
-              const weeks = monthData;
-              return (
-                <motion.div
-                  key={tracker.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: tIdx * 0.04 }}
-                  className="bg-card border rounded-2xl p-3"
-                >
-                  {/* Habit label */}
-                  <div className="flex items-center gap-2 mb-2">
+          {/* Selected Day Interactive Habit List */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-sm font-bold">
+                {format(selectedDate, "EEEE, MMM d")}
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                Tap to toggle check-in
+              </span>
+            </div>
+
+            {trackers.length === 0 ? (
+              <div className="rounded-[24px] bg-white dark:bg-[#1C1B26] p-6 text-center text-xs text-muted-foreground">
+                No habits yet. Add one with the + button below.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {trackers.map((tracker, idx) => {
+                  const theme = getTrackerPastelTheme(tracker, idx);
+                  const emoji = getTrackerEmoji(tracker);
+                  const goal = Math.max(1, tracker.goalCount ?? 1);
+                  const count = getCountForDate(tracker.id, selectedDateStr);
+                  const done = count >= goal;
+
+                  return (
                     <div
-                      className="h-6 w-6 rounded-lg flex items-center justify-center"
-                      style={{ backgroundColor: `${tracker.color}15` }}
+                      key={tracker.id}
+                      className={cn(
+                        "flex items-center justify-between gap-3 rounded-[22px] p-3.5 transition",
+                        theme.cardBg,
+                      )}
                     >
-                      <div style={{ color: tracker.color }}>
-                        <Icon className="h-3.5 w-3.5" />
-                      </div>
-                    </div>
-                    <span className="text-xs font-semibold truncate">
-                      {tracker.title}
-                    </span>
-                  </div>
-                  {/* Day-of-week header */}
-                  <div className="grid grid-cols-7 gap-0.5 mb-1">
-                    {DAYS_OF_WEEK_SHORT.map((d) => (
-                      <span
-                        key={d}
-                        className="text-[9px] text-center text-muted-foreground font-medium"
+                      <Link
+                        href={`/trackers/${tracker.id}`}
+                        className="flex items-center gap-3 min-w-0 flex-1"
                       >
-                        {d}
-                      </span>
-                    ))}
-                  </div>
-                  {/* Mini heatmap grid */}
-                  <div className="space-y-0.5">
-                    {weeks.map((week, wIdx) => (
-                      <div key={wIdx} className="grid grid-cols-7 gap-0.5">
-                        {week.map((day, dIdx) => {
-                          const dateStr = format(day, "yyyy-MM-dd");
-                          const inMonth =
-                            getMonth(day) === getMonth(currentDate);
-                          const marked = isDateMarkedForTracker(
-                            tracker.id,
-                            dateStr,
-                          );
-                          return (
-                            <div
-                              key={dIdx}
-                              className={`h-4 w-4 rounded-sm mx-auto transition-colors ${
-                                !inMonth
-                                  ? "opacity-0"
-                                  : marked
-                                    ? ""
-                                    : "bg-muted/50"
-                              }`}
-                              style={
-                                marked && inMonth
-                                  ? { backgroundColor: tracker.color }
-                                  : {}
-                              }
-                            />
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </motion.div>
-      )}
+                        <span
+                          className={cn(
+                            "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg",
+                            theme.badgeBg,
+                          )}
+                        >
+                          {emoji}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#111518] dark:text-white truncate">
+                            {tracker.title}
+                          </p>
+                          <p className="text-[11px] text-zinc-600 dark:text-zinc-300">
+                            {done
+                              ? "Completed"
+                              : count > 0
+                                ? `${count}/${goal} logged`
+                                : "Not logged"}
+                          </p>
+                        </div>
+                      </Link>
 
-      {/* Empty state */}
-      {allTrackerEntries.length === 0 && !loading && (
-        <div className="text-center py-16">
-          <p className="text-muted-foreground text-sm">No habits to display</p>
-        </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleEntryForDate(tracker, selectedDate)
+                        }
+                        aria-label={
+                          done
+                            ? `Uncheck ${tracker.title}`
+                            : `Check in ${tracker.title}`
+                        }
+                        className={cn(
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-90",
+                          done
+                            ? "bg-[#111518] text-white dark:bg-[#E2D6FA] dark:text-[#111518]"
+                            : "bg-white/85 dark:bg-white/10 text-[#111518] dark:text-white",
+                        )}
+                      >
+                        {done ? (
+                          <Check className="h-4 w-4" strokeWidth={2.5} />
+                        ) : (
+                          <Plus className="h-4 w-4" strokeWidth={2.2} />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        /* Clean Mobile-Safe Interactive Week View (Zero Overlap) */
+        <section className="space-y-3">
+          {trackers.length === 0 ? (
+            <div className="rounded-[24px] bg-white dark:bg-[#1C1B26] p-6 text-center text-xs text-muted-foreground">
+              No habits yet.
+            </div>
+          ) : (
+            trackers.map((tracker, idx) => {
+              const theme = getTrackerPastelTheme(tracker, idx);
+              const emoji = getTrackerEmoji(tracker);
+              const goal = Math.max(1, tracker.goalCount ?? 1);
+
+              return (
+                <div
+                  key={tracker.id}
+                  className={cn("rounded-[24px] p-4 space-y-3", theme.cardBg)}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Link
+                      href={`/trackers/${tracker.id}`}
+                      className="flex items-center gap-2.5 min-w-0"
+                    >
+                      <span
+                        className={cn(
+                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base",
+                          theme.badgeBg,
+                        )}
+                      >
+                        {emoji}
+                      </span>
+                      <span className="text-sm font-semibold text-[#111518] dark:text-white truncate">
+                        {tracker.title}
+                      </span>
+                    </Link>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {weekDays.map((day) => {
+                      const ds = format(day, "yyyy-MM-dd");
+                      const future = isAfter(day, today);
+                      const count = getCountForDate(tracker.id, ds);
+                      const done = count >= goal;
+
+                      return (
+                        <button
+                          key={ds}
+                          type="button"
+                          disabled={future}
+                          onClick={() => toggleEntryForDate(tracker, day)}
+                          aria-label={`${tracker.title} on ${format(day, "EEEE, MMM d")}`}
+                          className={cn(
+                            "flex flex-col items-center justify-center rounded-2xl py-2 gap-1 transition active:scale-90",
+                            done
+                              ? "bg-[#111518] text-white dark:bg-[#E2D6FA] dark:text-[#111518] shadow-xs"
+                              : "bg-white/70 dark:bg-black/20 text-[#111518] dark:text-white",
+                            future && "opacity-35 cursor-not-allowed",
+                          )}
+                        >
+                          <span className="text-[10px] font-semibold opacity-75">
+                            {format(day, "EEEEE")}
+                          </span>
+                          <span className="text-xs font-bold">
+                            {done ? "✓" : format(day, "d")}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
       )}
-    </div>
+    </MotionPage>
   );
 }

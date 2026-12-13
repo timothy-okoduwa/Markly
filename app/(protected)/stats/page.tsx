@@ -1,697 +1,483 @@
 // app/(protected)/stats/page.tsx
-
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState, useMemo } from "react";
+import Link from "next/link";
 import { useTrackers } from "@/hooks/use-trackers";
 import { useAllEntries } from "@/hooks/use-all-entries";
-import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getTrackerPastelTheme, getTrackerEmoji } from "@/lib/constants";
+import { MotionPage } from "@/components/motion/primitives";
 import {
+  format,
   startOfWeek,
   endOfWeek,
   startOfMonth,
   endOfMonth,
   startOfYear,
   endOfYear,
-  parseISO,
-  isWithinInterval,
-  format,
-  addYears,
-  subYears,
-  addMonths,
-  subMonths,
+  eachDayOfInterval,
   addWeeks,
   subWeeks,
-  eachMonthOfInterval,
-  eachWeekOfInterval,
-  eachDayOfInterval,
-  isSameDay,
-  getYear,
-  getMonth,
+  addMonths,
+  subMonths,
+  addYears,
+  subYears,
+  isAfter,
+  startOfDay,
+  min as minDate,
 } from "date-fns";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Trophy,
+  CheckCircle2,
+  Sparkles,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 
-type TimePeriod = "Week" | "Month" | "Year" | "All";
+type Period = "week" | "month" | "year" | "all";
 
-// ─── Circular Progress Ring ───────────────────────────────────────
-interface ProgressRingProps {
-  percent: number;
-  size?: number;
-  strokeWidth?: number;
-}
-
-function ProgressRing({
-  percent,
-  size = 160,
-  strokeWidth = 12,
-}: ProgressRingProps) {
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (percent / 100) * circumference;
-  const center = size / 2;
-
-  return (
-    <div className="relative flex items-center justify-center">
-      <svg width={size} height={size} className="-rotate-90">
-        {/* Background track */}
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          className="text-muted"
-          opacity={0.3}
-        />
-        {/* Progress arc */}
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={strokeDashoffset}
-          className="text-foreground"
-          style={{ transition: "stroke-dashoffset 0.6s ease" }}
-        />
-      </svg>
-      {/* Center text */}
-      <div className="absolute inset-0 flex items-center justify-center">
-        <span className="text-3xl font-bold tabular-nums">{percent}%</span>
-      </div>
-    </div>
-  );
-}
-
-// ─── Year View: 12 Months Bar Chart ────────────────────────────────────
-interface YearViewProps {
-  data: { month: string; count: number; monthIndex: number }[];
-}
-
-function YearView({ data }: YearViewProps) {
-  const maxCount = Math.max(...data.map((d) => d.count), 1);
-
-  return (
-    <div className="flex items-end gap-1.5 h-32 px-1">
-      {data.map((item, i) => {
-        const barHeight = maxCount > 0 ? (item.count / maxCount) * 100 : 0;
-        return (
-          <div
-            key={i}
-            className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
-          >
-            <div
-              className="w-full flex flex-col items-center justify-end"
-              style={{ height: "100%" }}
-            >
-              <motion.div
-                initial={{ height: "0%" }}
-                animate={{
-                  height: `${Math.max(barHeight, item.count > 0 ? 4 : 0)}%`,
-                }}
-                transition={{ duration: 0.5, delay: i * 0.05, ease: "easeOut" }}
-                className="w-full rounded-t-sm bg-foreground opacity-80 hover:opacity-100 transition-opacity"
-              />
-            </div>
-            <span className="text-[9px] font-medium text-muted-foreground">
-              {item.month}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Month View: Weeks with specific days ────────────────────────────────────
-interface MonthViewProps {
-  data: { week: string; days: { date: Date; count: number }[] }[];
-}
-
-function MonthView({ data }: MonthViewProps) {
-  return (
-    <div className="space-y-3">
-      {data.map((week, weekIdx) => {
-        const totalCount = week.days.reduce((sum, d) => sum + d.count, 0);
-        const maxInWeek = Math.max(...week.days.map((d) => d.count), 1);
-
-        return (
-          <div key={weekIdx} className="bg-card border rounded-xl p-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold">{week.week}</span>
-              <span className="text-[10px] text-muted-foreground">
-                {totalCount} completions
-              </span>
-            </div>
-            <div className="flex gap-1">
-              {week.days.map((day, dayIdx) => {
-                const height =
-                  maxInWeek > 0 ? (day.count / maxInWeek) * 100 : 0;
-                const isToday = isSameDay(day.date, new Date());
-
-                return (
-                  <div
-                    key={dayIdx}
-                    className="flex-1 flex flex-col items-center gap-1"
-                  >
-                    <div className="w-full h-20 flex items-end justify-center">
-                      <motion.div
-                        initial={{ height: 0 }}
-                        animate={{
-                          height: `${Math.max(height, day.count > 0 ? 8 : 0)}%`,
-                        }}
-                        transition={{ duration: 0.4, delay: dayIdx * 0.05 }}
-                        className={`w-full rounded-t ${
-                          day.count > 0
-                            ? "bg-foreground"
-                            : "bg-muted opacity-30"
-                        }`}
-                      />
-                    </div>
-                    <div className="text-center">
-                      <div
-                        className={`text-[10px] font-semibold ${
-                          isToday
-                            ? "bg-foreground text-background rounded-full h-5 w-5 flex items-center justify-center mx-auto"
-                            : ""
-                        }`}
-                      >
-                        {format(day.date, "d")}
-                      </div>
-                      <div className="text-[9px] text-muted-foreground">
-                        {format(day.date, "EEE")}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Week View: 7 Days with exact counts ────────────────────────────────────
-interface WeekViewProps {
-  data: { date: Date; count: number; dayName: string }[];
-}
-
-function WeekView({ data }: WeekViewProps) {
-  const maxCount = Math.max(...data.map((d) => d.count), 1);
-
-  return (
-    <div className="space-y-2">
-      {data.map((day, i) => {
-        const percentage = maxCount > 0 ? (day.count / maxCount) * 100 : 0;
-        const isToday = isSameDay(day.date, new Date());
-
-        return (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className="bg-card border rounded-xl p-3"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex-shrink-0 w-16">
-                <div
-                  className={`text-sm font-semibold ${isToday ? "text-foreground" : ""}`}
-                >
-                  {day.dayName}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {format(day.date, "MMM d")}
-                </div>
-              </div>
-              <div className="flex-1">
-                <div className="h-8 bg-muted/30 rounded-lg overflow-hidden">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${percentage}%` }}
-                    transition={{ duration: 0.5, delay: i * 0.05 }}
-                    className="h-full bg-foreground"
-                  />
-                </div>
-              </div>
-              <div className="flex-shrink-0 w-12 text-right">
-                <span className="text-lg font-bold tabular-nums">
-                  {day.count}
-                </span>
-              </div>
-            </div>
-          </motion.div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Main Stats Page ───────────────────────────────────────────────
 export default function StatsPage() {
   const { trackers, loading: trackersLoading } = useTrackers();
-  const {
-    allTrackerEntries,
-    globalStats,
-    loading: entriesLoading,
-  } = useAllEntries(trackers);
-  const [timePeriod, setTimePeriod] = useState<TimePeriod>("Year");
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const { allEntries, allTrackerEntries, loading: entriesLoading, globalStats } =
+    useAllEntries(trackers);
 
-  const loading = trackersLoading || entriesLoading;
+  const today = useMemo(() => startOfDay(new Date()), []);
+  const [period, setPeriod] = useState<Period>("month");
+  const [cursor, setCursor] = useState<Date>(today);
 
-  // Navigation handlers
-  const goBack = () => {
-    if (timePeriod === "Year") setCurrentDate(subYears(currentDate, 1));
-    else if (timePeriod === "Month") setCurrentDate(subMonths(currentDate, 1));
-    else if (timePeriod === "Week") setCurrentDate(subWeeks(currentDate, 1));
+  const handlePrev = () => {
+    if (period === "week") setCursor((d) => subWeeks(d, 1));
+    else if (period === "month") setCursor((d) => subMonths(d, 1));
+    else if (period === "year") setCursor((d) => subYears(d, 1));
   };
 
-  const goForward = () => {
-    if (timePeriod === "Year") setCurrentDate(addYears(currentDate, 1));
-    else if (timePeriod === "Month") setCurrentDate(addMonths(currentDate, 1));
-    else if (timePeriod === "Week") setCurrentDate(addWeeks(currentDate, 1));
+  const handleNext = () => {
+    if (period === "week") setCursor((d) => addWeeks(d, 1));
+    else if (period === "month") setCursor((d) => addMonths(d, 1));
+    else if (period === "year") setCursor((d) => addYears(d, 1));
   };
 
-  const goToday = () => setCurrentDate(new Date());
+  // Compute period bounds, true period completion rate, bar chart data, and per-habit breakdown
+  const periodStats = useMemo(() => {
+    let start: Date;
+    let end: Date;
+    let label = "All Time";
 
-  const isCurrentPeriod =
-    timePeriod === "All" ||
-    (timePeriod === "Year" && getYear(currentDate) === getYear(new Date())) ||
-    (timePeriod === "Month" &&
-      getYear(currentDate) === getYear(new Date()) &&
-      getMonth(currentDate) === getMonth(new Date())) ||
-    (timePeriod === "Week" &&
-      isSameDay(
-        startOfWeek(currentDate, { weekStartsOn: 0 }),
-        startOfWeek(new Date(), { weekStartsOn: 0 }),
-      ));
-
-  // Period label for navigation
-  const periodLabel = useMemo(() => {
-    if (timePeriod === "All") return "All Time";
-    if (timePeriod === "Year") return format(currentDate, "yyyy");
-    if (timePeriod === "Month") return format(currentDate, "MMMM yyyy");
-    if (timePeriod === "Week") {
-      const start = startOfWeek(currentDate, { weekStartsOn: 0 });
-      const end = endOfWeek(currentDate, { weekStartsOn: 0 });
-      return `${format(start, "MMM d")} - ${format(end, "MMM d, yyyy")}`;
-    }
-    return "";
-  }, [timePeriod, currentDate]);
-
-  // Calculate period-specific data and stats
-  const periodData = useMemo(() => {
-    if (loading) return null;
-
-    let startDate: Date;
-    let endDate: Date;
-
-    // Determine date range
-    if (timePeriod === "All") {
-      return {
-        stats: {
-          completionPercent: globalStats.completionPercent,
-          activeStreak: globalStats.activeStreak,
-          longestStreak: globalStats.longestStreak,
-          totalCompleted: globalStats.allTime,
-        },
-        chartData: globalStats.monthlyData,
-        chartType: "year" as const,
-      };
-    }
-
-    if (timePeriod === "Year") {
-      startDate = startOfYear(currentDate);
-      endDate = endOfYear(currentDate);
-    } else if (timePeriod === "Month") {
-      startDate = startOfMonth(currentDate);
-      endDate = endOfMonth(currentDate);
+    if (period === "week") {
+      start = startOfWeek(cursor, { weekStartsOn: 1 });
+      end = endOfWeek(cursor, { weekStartsOn: 1 });
+      label = `${format(start, "MMM d")} – ${format(end, "MMM d")}`;
+    } else if (period === "month") {
+      start = startOfMonth(cursor);
+      end = endOfMonth(cursor);
+      label = format(cursor, "MMMM yyyy");
+    } else if (period === "year") {
+      start = startOfYear(cursor);
+      end = endOfYear(cursor);
+      label = format(cursor, "yyyy");
     } else {
-      // Week
-      startDate = startOfWeek(currentDate, { weekStartsOn: 0 });
-      endDate = endOfWeek(currentDate, { weekStartsOn: 0 });
+      // All time: from earliest entry (or 30 days ago) to today
+      const earliestStr =
+        allEntries.length > 0
+          ? allEntries.reduce(
+              (min, e) => (e.date < min ? e.date : min),
+              allEntries[0].date,
+            )
+          : format(today, "yyyy-MM-dd");
+      start = new Date(earliestStr + "T00:00:00");
+      end = today;
+      label = "All Time";
     }
 
-    // Get all entries in this period
-    const entriesInPeriod = new Map<string, number>(); // date -> count
-    allTrackerEntries.forEach(({ entries }) => {
-      entries.forEach((entry) => {
-        const entryDate = parseISO(entry.date);
-        if (isWithinInterval(entryDate, { start: startDate, end: endDate })) {
-          const dateStr = entry.date;
-          entriesInPeriod.set(dateStr, (entriesInPeriod.get(dateStr) || 0) + 1);
-        }
-      });
-    });
+    const startStr = format(start, "yyyy-MM-dd");
+    const endStr = format(end, "yyyy-MM-dd");
 
-    const totalCompleted = Array.from(entriesInPeriod.values()).reduce(
-      (sum, count) => sum + count,
-      0,
+    const entriesInPeriod = allEntries.filter(
+      (e) => e.date >= startStr && e.date <= endStr,
     );
 
-    // Calculate completion percentage (today within period)
-    const today = new Date();
-    const todayStr = format(today, "yyyy-MM-dd");
-    const todayInPeriod = isWithinInterval(today, {
-      start: startDate,
-      end: endDate,
-    });
-    const totalTrackers = trackers.length;
+    // Effective elapsed days in period (capped at today so future days don't penalize)
+    const effectiveEnd = isAfter(end, today) ? today : end;
+    const elapsedDays = isAfter(start, effectiveEnd)
+      ? 0
+      : eachDayOfInterval({ start, end: effectiveEnd }).length;
 
-    let completedToday = 0;
-    if (todayInPeriod) {
-      allTrackerEntries.forEach(({ entries }) => {
-        if (entries.some((e) => e.date === todayStr)) completedToday++;
-      });
-    }
+    // Unique (trackerId, date) completions in period
+    const uniqueHabitDays = new Set(
+      entriesInPeriod.map((e) => `${e.trackerId}_${e.date}`),
+    ).size;
 
-    const completionPercent =
-      todayInPeriod && totalTrackers > 0
-        ? Math.round((completedToday / totalTrackers) * 100)
+    const possibleHabitDays = Math.max(1, trackers.length * elapsedDays);
+    const completionRate =
+      elapsedDays > 0 && trackers.length > 0
+        ? Math.min(100, Math.round((uniqueHabitDays / possibleHabitDays) * 100))
         : 0;
 
-    // Calculate streaks
-    const allDates = Array.from(entriesInPeriod.keys()).sort();
-    let longestStreak = 0;
-    let currentStreak = 0;
-    let tempStreak = allDates.length > 0 ? 1 : 0;
+    // Chart bars
+    let bars: { key: string; label: string; count: number; highlight?: boolean }[] =
+      [];
 
-    for (let i = 1; i < allDates.length; i++) {
-      const prev = parseISO(allDates[i - 1]);
-      const curr = parseISO(allDates[i]);
-      const diffDays = Math.round(
-        (curr.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24),
-      );
-
-      if (diffDays === 1) {
-        tempStreak++;
-      } else {
-        longestStreak = Math.max(longestStreak, tempStreak);
-        tempStreak = 1;
-      }
-    }
-    longestStreak = Math.max(longestStreak, tempStreak);
-
-    // Current streak (from today backwards)
-    if (todayInPeriod) {
-      for (let i = 0; i < 365; i++) {
-        const d = new Date(today);
-        d.setDate(d.getDate() - i);
+    if (period === "week") {
+      const days = eachDayOfInterval({ start, end });
+      bars = days.map((d) => {
         const ds = format(d, "yyyy-MM-dd");
-
-        if (!isWithinInterval(d, { start: startDate, end: endDate })) break;
-
-        if (entriesInPeriod.has(ds)) {
-          currentStreak++;
-        } else {
-          break;
-        }
-      }
-    }
-
-    // Generate chart data based on period
-    let chartData: any;
-    let chartType: "year" | "month" | "week";
-
-    if (timePeriod === "Year") {
-      // Show 12 months
-      const months = eachMonthOfInterval({ start: startDate, end: endDate });
-      chartData = months.map((month) => {
-        const monthStart = startOfMonth(month);
-        const monthEnd = endOfMonth(month);
-        let count = 0;
-
-        entriesInPeriod.forEach((entryCount, dateStr) => {
-          const date = parseISO(dateStr);
-          if (isWithinInterval(date, { start: monthStart, end: monthEnd })) {
-            count += entryCount;
-          }
-        });
-
+        const count = entriesInPeriod.filter((e) => e.date === ds).length;
         return {
-          month: format(month, "MMM"),
+          key: ds,
+          label: format(d, "EEE"),
           count,
-          monthIndex: getMonth(month),
+          highlight: ds === format(today, "yyyy-MM-dd"),
         };
       });
-      chartType = "year";
-    } else if (timePeriod === "Month") {
-      // Show weeks of month with days
-      const weeks = eachWeekOfInterval(
-        { start: startDate, end: endDate },
-        { weekStartsOn: 0 },
-      );
-
-      chartData = weeks.map((weekStart, idx) => {
-        const weekEnd = endOfWeek(weekStart, { weekStartsOn: 0 });
-        const days = eachDayOfInterval({ start: weekStart, end: weekEnd });
-
-        return {
-          week: `Week ${idx + 1}`,
-          days: days.map((day) => {
-            const dateStr = format(day, "yyyy-MM-dd");
-            return {
-              date: day,
-              count: entriesInPeriod.get(dateStr) || 0,
-            };
-          }),
-        };
+    } else if (period === "month") {
+      const days = eachDayOfInterval({ start, end });
+      // Group into 5 week buckets
+      const buckets = [0, 0, 0, 0, 0];
+      days.forEach((d) => {
+        const weekIdx = Math.min(4, Math.floor((d.getDate() - 1) / 7));
+        const ds = format(d, "yyyy-MM-dd");
+        buckets[weekIdx] += entriesInPeriod.filter((e) => e.date === ds).length;
       });
-      chartType = "month";
+      const maxBucket = Math.max(...buckets);
+      bars = buckets.map((count, i) => ({
+        key: `w-${i + 1}`,
+        label: `W${i + 1}`,
+        count,
+        highlight: count > 0 && count === maxBucket,
+      }));
     } else {
-      // Show 7 days of week
-      const days = eachDayOfInterval({ start: startDate, end: endDate });
-      chartData = days.map((day) => {
-        const dateStr = format(day, "yyyy-MM-dd");
-        return {
-          date: day,
-          count: entriesInPeriod.get(dateStr) || 0,
-          dayName: format(day, "EEEE"),
-        };
+      // Year or All: Jan–Dec of selected year (or current year for All)
+      const targetYear = period === "year" ? cursor.getFullYear() : today.getFullYear();
+      const monthNames = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+      ];
+      const counts = monthNames.map((_, mIdx) => {
+        const prefix = `${targetYear}-${String(mIdx + 1).padStart(2, "0")}`;
+        return allEntries.filter((e) => e.date.startsWith(prefix)).length;
       });
-      chartType = "week";
+      const maxC = Math.max(...counts);
+      bars = monthNames.map((m, i) => ({
+        key: `${targetYear}-${m}`,
+        label: m.slice(0, 1),
+        count: counts[i],
+        highlight: counts[i] > 0 && counts[i] === maxC,
+      }));
     }
+
+    // Per-habit breakdown
+    const perHabit = allTrackerEntries
+      .map(({ tracker, entries }, idx) => {
+        const habitEntries = entries.filter(
+          (e) => e.date >= startStr && e.date <= endStr,
+        );
+        const uniqueDays = new Set(habitEntries.map((e) => e.date)).size;
+        const denom = Math.max(1, elapsedDays);
+        const rate =
+          elapsedDays > 0
+            ? Math.min(100, Math.round((uniqueDays / denom) * 100))
+            : 0;
+        return {
+          tracker,
+          theme: getTrackerPastelTheme(tracker, idx),
+          emoji: getTrackerEmoji(tracker),
+          count: habitEntries.length,
+          uniqueDays,
+          rate,
+        };
+      })
+      .sort((a, b) => b.rate - a.rate || b.count - a.count);
 
     return {
-      stats: {
-        completionPercent,
-        activeStreak: currentStreak,
-        longestStreak,
-        totalCompleted,
-      },
-      chartData,
-      chartType,
+      label,
+      totalInPeriod: entriesInPeriod.length,
+      completionRate,
+      bars,
+      perHabit,
+      effectiveDays: minDate([effectiveEnd, today]) ? elapsedDays : 0,
     };
-  }, [
-    timePeriod,
-    currentDate,
-    loading,
-    globalStats,
-    allTrackerEntries,
-    trackers,
-  ]);
+  }, [period, cursor, allEntries, allTrackerEntries, trackers.length, today]);
 
-  if (loading) {
-    return (
-      <div className="space-y-6 px-1">
-        <Skeleton className="h-7 w-24" />
-        <Skeleton className="h-10 w-full" />
-        <div className="flex justify-center">
-          <Skeleton className="h-40 w-40 rounded-full" />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-24 rounded-xl" />
-          ))}
-        </div>
-        <Skeleton className="h-48 rounded-xl" />
-      </div>
-    );
-  }
+  const maxBar = Math.max(1, ...periodStats.bars.map((b) => b.count));
+  const ringRadius = 54;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset =
+    ringCircumference - (periodStats.completionRate / 100) * ringCircumference;
 
-  if (!periodData) return null;
+  const isLoading = trackersLoading && entriesLoading;
 
   return (
-    <div className="space-y-6 px-1">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <h1 className="text-2xl font-bold tracking-tight">Statistics</h1>
-      </motion.div>
+    <MotionPage className="space-y-5 pb-4">
+      {/* Top Bar */}
+      <header className="flex items-center justify-between pt-1">
+        <Link
+          href="/dashboard"
+          aria-label="Back to Home"
+          className="liquid-glass-button flex h-10 w-10 items-center justify-center rounded-full text-foreground"
+        >
+          <ArrowLeft className="h-[18px] w-[18px]" />
+        </Link>
 
-      {/* View scope tabs */}
-      <div className="flex bg-muted rounded-xl p-1 gap-1">
-        {(["Week", "Month", "Year", "All"] as TimePeriod[]).map((tab) => (
+        <h1 className="text-[17px] font-semibold tracking-tight">
+          Insights &amp; Stats
+        </h1>
+
+        <div className="w-10" />
+      </header>
+
+      {/* Period Filter Tabs */}
+      <div className="grid grid-cols-4 rounded-full bg-white dark:bg-[#1C1B26] p-1 border border-black/[0.05] dark:border-white/[0.07]">
+        {(["week", "month", "year", "all"] as const).map((p) => (
           <button
-            key={tab}
-            onClick={() => {
-              setTimePeriod(tab);
-              if (tab !== "All") setCurrentDate(new Date()); // Reset to current when switching
-            }}
-            className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all duration-200 ${
-              timePeriod === tab
-                ? "bg-background shadow-sm text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            key={p}
+            type="button"
+            onClick={() => setPeriod(p)}
+            className={cn(
+              "rounded-full py-2 text-xs font-semibold capitalize transition",
+              period === p
+                ? "bg-[#111518] text-white dark:bg-[#E2D6FA] dark:text-[#111518]"
+                : "text-muted-foreground hover:text-foreground",
+            )}
           >
-            {tab}
+            {p}
           </button>
         ))}
       </div>
 
-      {/* Navigation (hide for "All") */}
-      {timePeriod !== "All" && (
-        <div className="flex items-center justify-between">
+      {/* Period Navigator */}
+      {period !== "all" && (
+        <div className="flex items-center justify-between px-1">
           <button
-            onClick={goBack}
-            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-muted transition-colors"
+            type="button"
+            onClick={handlePrev}
+            aria-label="Previous period"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-[#1C1B26] border border-black/[0.04] dark:border-white/[0.07]"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">{periodLabel}</span>
-            {!isCurrentPeriod && (
-              <button
-                onClick={goToday}
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-muted"
-              >
-                Today
-              </button>
-            )}
-          </div>
+          <span className="text-sm font-bold">{periodStats.label}</span>
           <button
-            onClick={goForward}
-            disabled={isCurrentPeriod}
-            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            type="button"
+            onClick={handleNext}
+            aria-label="Next period"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white dark:bg-[#1C1B26] border border-black/[0.04] dark:border-white/[0.07]"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Progress Ring */}
-      <motion.div
-        key={`${timePeriod}-${periodLabel}`}
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ delay: 0.1 }}
-        className="flex justify-center"
-      >
-        <ProgressRing percent={periodData.stats.completionPercent} />
-      </motion.div>
-
-      {/* Stats Grid */}
-      <div>
-        <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-2 px-1">
-          {timePeriod === "All" ? "All Time" : periodLabel}
-        </p>
-
-        <div className="grid grid-cols-2 gap-3">
-          <motion.div
-            key={`active-${timePeriod}-${periodLabel}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
-            className="bg-card border rounded-2xl p-4"
-          >
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
-              Current Streak
-            </p>
-            <p className="text-2xl font-bold tabular-nums mt-1">
-              {periodData.stats.activeStreak}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">days</p>
-          </motion.div>
-
-          <motion.div
-            key={`longest-${timePeriod}-${periodLabel}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="bg-card border rounded-2xl p-4"
-          >
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
-              Longest Streak
-            </p>
-            <p className="text-2xl font-bold tabular-nums mt-1">
-              {periodData.stats.longestStreak}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">days</p>
-          </motion.div>
-
-          <motion.div
-            key={`completed-${timePeriod}-${periodLabel}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.25 }}
-            className="bg-card border rounded-2xl p-4"
-          >
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
-              Total Completed
-            </p>
-            <p className="text-2xl font-bold tabular-nums mt-1">
-              {periodData.stats.totalCompleted}
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              {timePeriod === "All" ? "all time" : "this period"}
-            </p>
-          </motion.div>
-
-          <motion.div
-            key={`completion-${timePeriod}-${periodLabel}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="bg-card border rounded-2xl p-4"
-          >
-            <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
-              Today's Progress
-            </p>
-            <p className="text-2xl font-bold tabular-nums mt-1">
-              {periodData.stats.completionPercent}%
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              completed
-            </p>
-          </motion.div>
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="h-48 rounded-[28px] bg-muted/50 animate-pulse" />
+          <div className="h-44 rounded-[28px] bg-muted/50 animate-pulse" />
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Hero Consistency Ring Card */}
+          <section className="rounded-[28px] bg-[#E2D6FA] dark:bg-[#2A223D] p-6 flex items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/70 dark:bg-black/25 px-2.5 py-1 text-[11px] font-semibold text-[#111518] dark:text-white">
+                <Sparkles className="h-3 w-3" />
+                {periodStats.label}
+              </span>
+              <h2 className="text-2xl font-bold tracking-tight text-[#111518] dark:text-white pt-1">
+                {periodStats.completionRate}% Consistent
+              </h2>
+              <p className="text-xs text-zinc-700 dark:text-zinc-300">
+                {periodStats.totalInPeriod} check-ins logged across{" "}
+                {trackers.length} habit{trackers.length === 1 ? "" : "s"}
+              </p>
+            </div>
 
-      {/* Activity Visualization */}
-      <motion.div
-        key={`chart-${timePeriod}-${periodLabel}`}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.35 }}
-        className="bg-card border rounded-2xl p-4"
-      >
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-sm font-semibold">Activity</p>
-          <p className="text-[10px] text-muted-foreground">
-            {periodData.stats.totalCompleted} completions
-          </p>
-        </div>
+            <div className="relative h-[126px] w-[126px] shrink-0 flex items-center justify-center">
+              <svg
+                className="h-full w-full -rotate-90"
+                viewBox="0 0 128 128"
+                aria-label={`${periodStats.completionRate}% completion rate`}
+              >
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-white/55 dark:text-white/10"
+                  strokeWidth="12"
+                />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-[#111518] dark:text-[#E2D6FA] transition-all duration-500"
+                  strokeWidth="12"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-2xl font-bold text-[#111518] dark:text-white">
+                  {periodStats.completionRate}%
+                </span>
+              </div>
+            </div>
+          </section>
 
-        {periodData.chartType === "year" && (
-          <YearView data={periodData.chartData} />
-        )}
-        {periodData.chartType === "month" && (
-          <MonthView data={periodData.chartData} />
-        )}
-        {periodData.chartType === "week" && (
-          <WeekView data={periodData.chartData} />
-        )}
-      </motion.div>
-    </div>
+          {/* 2x2 Pastel Summary Grid */}
+          <section className="grid grid-cols-2 gap-3">
+            <div className="rounded-[24px] bg-[#D8EAE8] dark:bg-[#1C2F2E] p-4 flex flex-col justify-between min-h-[104px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                  Current Streak
+                </span>
+                <Flame className="h-4 w-4 text-orange-500" />
+              </div>
+              <p className="text-2xl font-bold text-[#111518] dark:text-white mt-2">
+                {globalStats.activeStreak}
+                <span className="text-xs font-medium opacity-70 ml-1">days</span>
+              </p>
+            </div>
+
+            <div className="rounded-[24px] bg-[#EFE9DB] dark:bg-[#2E2A20] p-4 flex flex-col justify-between min-h-[104px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                  Best Streak
+                </span>
+                <Trophy className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              </div>
+              <p className="text-2xl font-bold text-[#111518] dark:text-white mt-2">
+                {globalStats.longestStreak}
+                <span className="text-xs font-medium opacity-70 ml-1">days</span>
+              </p>
+            </div>
+
+            <div className="rounded-[24px] bg-[#DCEBF8] dark:bg-[#1E2B3A] p-4 flex flex-col justify-between min-h-[104px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                  All-Time Total
+                </span>
+                <CheckCircle2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              </div>
+              <p className="text-2xl font-bold text-[#111518] dark:text-white mt-2">
+                {globalStats.totalCompleted}
+              </p>
+            </div>
+
+            <div className="rounded-[24px] bg-[#EDE0E8] dark:bg-[#32222E] p-4 flex flex-col justify-between min-h-[104px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                  Today
+                </span>
+                <Sparkles className="h-4 w-4 text-rose-500" />
+              </div>
+              <p className="text-2xl font-bold text-[#111518] dark:text-white mt-2">
+                {globalStats.completedToday}/{globalStats.totalTrackers}
+              </p>
+            </div>
+          </section>
+
+          {/* Activity Bar Chart (Hatched + Ink-Black Peak) */}
+          <section className="rounded-[28px] bg-white dark:bg-[#1C1B26] p-5 border border-black/[0.04] dark:border-white/[0.06] space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">Activity Rhythm</h2>
+              <span className="text-xs text-muted-foreground">
+                {periodStats.totalInPeriod} check-ins
+              </span>
+            </div>
+
+            <div className="flex items-end justify-between gap-1.5 h-[136px] pt-2">
+              {periodStats.bars.map((bar) => {
+                const pct =
+                  bar.count === 0
+                    ? 14
+                    : Math.max(22, Math.round((bar.count / maxBar) * 100));
+                return (
+                  <div
+                    key={bar.key}
+                    className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end"
+                  >
+                    <div className="w-full flex-1 flex items-end justify-center">
+                      <div
+                        title={`${bar.label}: ${bar.count}`}
+                        className={cn(
+                          "w-full max-w-[30px] rounded-full transition-all duration-300",
+                          bar.highlight
+                            ? "bg-[#111518] dark:bg-[#E2D6FA]"
+                            : bar.count > 0
+                              ? "hatch-bar bg-[#E2D6FA]/60 dark:bg-[#2A223D] border border-black/[0.06] dark:border-white/10"
+                              : "bg-muted/70",
+                        )}
+                        style={{ height: `${pct}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] font-semibold text-muted-foreground">
+                      {bar.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Per-Habit Consistency Breakdown */}
+          <section className="space-y-3">
+            <h2 className="text-sm font-bold px-1">Habit Breakdown</h2>
+            {periodStats.perHabit.length === 0 ? (
+              <div className="rounded-[24px] bg-white dark:bg-[#1C1B26] p-6 text-center text-xs text-muted-foreground">
+                Add habits to see per-habit consistency.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {periodStats.perHabit.map((item) => (
+                  <Link
+                    key={item.tracker.id}
+                    href={`/trackers/${item.tracker.id}`}
+                    className="block rounded-[22px] bg-white dark:bg-[#1C1B26] p-4 border border-black/[0.04] dark:border-white/[0.06] space-y-2.5 hover:shadow-sm transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={cn(
+                            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base",
+                            item.theme.cardBg,
+                          )}
+                        >
+                          {item.emoji}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">
+                            {item.tracker.title}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {item.count} check-in{item.count === 1 ? "" : "s"}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-sm font-bold">{item.rate}%</span>
+                    </div>
+
+                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${item.rate}%`,
+                          backgroundColor: item.theme.dot,
+                        }}
+                      />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </MotionPage>
   );
 }

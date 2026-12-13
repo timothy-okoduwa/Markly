@@ -4,6 +4,21 @@ import { Timestamp } from "firebase/firestore";
 
 export type TrackerShape = "square" | "circle" | "diamond";
 
+export type PastelThemeId =
+  | "lavender"
+  | "mint"
+  | "sand"
+  | "sky"
+  | "blush"
+  | "peach";
+
+export type HabitCategory =
+  | "health"
+  | "mindfulness"
+  | "fitness"
+  | "learning"
+  | "lifestyle";
+
 export interface User {
   uid: string;
   email: string;
@@ -19,8 +34,35 @@ export interface Tracker {
   title: string;
   color: string;
   shape: TrackerShape;
+  // Enhanced optional fields (backwards-compatible with existing Firestore docs)
+  icon?: string;
+  pastelTheme?: PastelThemeId;
+  category?: HabitCategory;
+  goalCount?: number;
+  unit?: string;
+  frequencyDays?: number[]; // 0=Sun..6=Sat; empty/undefined = daily
+  reminderTime?: string; // "HH:mm"
+  reminderEnabled?: boolean;
+  notes?: string;
+  durationDays?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+}
+
+export interface TrackerInput {
+  title: string;
+  color: string;
+  shape?: TrackerShape;
+  icon?: string;
+  pastelTheme?: PastelThemeId;
+  category?: HabitCategory;
+  goalCount?: number;
+  unit?: string;
+  frequencyDays?: number[];
+  reminderTime?: string;
+  reminderEnabled?: boolean;
+  notes?: string;
+  durationDays?: number;
 }
 
 export interface Entry {
@@ -28,7 +70,7 @@ export interface Entry {
   trackerId: string;
   userId: string;
   date: string; // YYYY-MM-DD format
-  timestamp: Timestamp;
+  timestamp?: Timestamp;
 }
 
 export interface TrackerWithEntries extends Tracker {
@@ -63,4 +105,18 @@ export interface ShapeOption {
   name: string;
   value: TrackerShape;
   icon: string;
+}
+
+export interface HabitTemplate {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  pastelTheme: PastelThemeId;
+  category: HabitCategory;
+  reminderTime: string;
+  durationDays: number;
+  goalCount: number;
+  unit: string;
+  featured?: boolean;
 }

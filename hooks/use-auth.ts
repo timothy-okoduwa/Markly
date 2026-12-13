@@ -84,6 +84,11 @@ export function useAuth() {
     try {
       console.log("Logout initiated");
       setError(null);
+      if (typeof window !== "undefined" && user) {
+        window.sessionStorage.removeItem(
+          `markly-onboarding-skipped:${user.uid}`,
+        );
+      }
       await signOut();
     } catch (err) {
       console.error("❌ Logout error:", err);

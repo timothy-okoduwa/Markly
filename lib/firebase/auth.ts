@@ -15,33 +15,33 @@ import {
 import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "./config";
 
-// Create a new GoogleAuthProvider instance each time
 const createGoogleProvider = () => {
   const provider = new GoogleAuthProvider();
-
   provider.setCustomParameters({
     prompt: "select_account",
   });
-
   provider.addScope("profile");
   provider.addScope("email");
-
   return provider;
 };
 
-// Detect Safari specifically (both desktop and mobile)
-const isSafari = () => {
+const isStandalonePWA = () => {
   if (typeof window === "undefined") return false;
-  const ua = navigator.userAgent.toLowerCase();
-  const isSafariBrowser =
-    ua.indexOf("safari") !== -1 &&
-    ua.indexOf("chrome") === -1 &&
-    ua.indexOf("android") === -1;
-  console.log("Is Safari:", isSafariBrowser);
-  return isSafariBrowser;
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone ===
+      true
+  );
 };
 
-// Detect if user is on mobile
+const isIOS = () => {
+  if (typeof window === "undefined") return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+};
+
 const isMobile = () => {
   if (typeof window === "undefined") return false;
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
@@ -49,7 +49,6 @@ const isMobile = () => {
   );
 };
 
-// Handle user document creation/update
 const handleUserDocument = async (user: FirebaseUser) => {
   try {
     const userRef = doc(db, "users", user.uid);
@@ -75,148 +74,66 @@ const handleUserDocument = async (user: FirebaseUser) => {
     }
   } catch (error) {
     console.error("Error handling user document:", error);
-    throw error;
   }
 };
 
+/**
+ * Bulletproof Google Sign-In for both installed PWAs (iOS & Android) and normal browsers:
+ * - iOS & Standalone PWAs + Desktop: uses signInWithPopup first (stays cleanly inside the
+ *   PWA shell and avoids iOS third-party redirect storage partitioning), with automatic
+ *   fallback to signInWithRedirect if popups are blocked or unsupported.
+ * - Android mobile browser (non-standalone): uses signInWithRedirect directly.
+ */
 export const signInWithGoogle = async (): Promise<FirebaseUser | null> => {
+  await setPersistence(auth, browserLocalPersistence);
+  const provider = createGoogleProvider();
+
+  const useRedirectFirst = isMobile() && !isIOS() && !isStandalonePWA();
+
+  if (useRedirectFirst) {
+    await signInWithRedirect(auth, provider);
+    return null;
+  }
+
   try {
-    console.log("=== SIGN IN DEBUG ===");
-    console.log("User agent:", navigator.userAgent);
-    console.log("Current URL:", window.location.href);
-    console.log("Is Safari:", isSafari());
-    console.log("Is Mobile:", isMobile());
+    const result = await signInWithPopup(auth, provider);
+    await handleUserDocument(result.user);
+    return result.user;
+  } catch (popupError) {
+    const code =
+      popupError && typeof popupError === "object" && "code" in popupError
+        ? (popupError as AuthError).code
+        : "";
 
-    // Set persistence
-    await setPersistence(auth, browserLocalPersistence);
-    console.log("✓ Persistence set to LOCAL");
-
-    const provider = createGoogleProvider();
-
-    // ALWAYS use popup for Safari (both desktop and mobile)
-    if (isSafari()) {
-      console.log("Safari detected - using popup method");
-      try {
-        const result = await signInWithPopup(auth, provider);
-        console.log("✓ Popup sign-in successful!");
-        const user = result.user;
-        await handleUserDocument(user);
-        return user;
-      } catch (popupError) {
-        console.error("Popup error:", popupError);
-
-        if (
-          popupError &&
-          typeof popupError === "object" &&
-          "code" in popupError
-        ) {
-          const authError = popupError as AuthError;
-          console.error("Error code:", authError.code);
-
-          // If popup is blocked, try redirect as last resort
-          if (
-            authError.code === "auth/popup-blocked" ||
-            authError.code === "auth/cancelled-popup-request"
-          ) {
-            console.log("Popup blocked, trying redirect...");
-            localStorage.setItem("pendingSignIn", Date.now().toString());
-            await signInWithRedirect(auth, provider);
-            return null;
-          }
-        }
-
-        throw popupError;
-      }
-    }
-    // For non-Safari mobile, use redirect
-    else if (isMobile()) {
-      console.log("Non-Safari mobile detected - using redirect");
-      localStorage.setItem("pendingSignIn", Date.now().toString());
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
       await signInWithRedirect(auth, provider);
       return null;
     }
-    // For desktop non-Safari, use popup
-    else {
-      console.log("Desktop non-Safari - using popup");
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
-      await handleUserDocument(user);
-      return user;
-    }
-  } catch (error) {
-    console.error("=== SIGN IN ERROR ===");
-    console.error("Error:", error);
-    localStorage.removeItem("pendingSignIn");
 
-    if (error && typeof error === "object" && "code" in error) {
-      const authError = error as AuthError;
-      console.error("Auth error code:", authError.code);
-      console.error("Auth error message:", authError.message);
-    }
-
-    throw error;
+    throw popupError;
   }
 };
 
-// Check for redirect result when app loads
+// Always check redirect result on app boot so redirect sign-ins complete cleanly on any browser/PWA
 export const checkRedirectResult = async (): Promise<FirebaseUser | null> => {
-  const pendingSignIn = localStorage.getItem("pendingSignIn");
-
-  console.log("=== REDIRECT CHECK ===");
-  console.log("Pending sign in:", pendingSignIn);
-
-  if (!pendingSignIn) {
-    console.log("No pending sign in, skipping");
-    return null;
-  }
-
   try {
-    console.log("Calling getRedirectResult...");
-
-    // Wait a bit for the redirect to complete
-    await new Promise((resolve) => setTimeout(resolve, 100));
-
     const result = await getRedirectResult(auth);
-
-    console.log("Redirect result:", result);
-
     if (result?.user) {
-      console.log("✓✓✓ Redirect SUCCESS! User:", result.user.email);
-      localStorage.removeItem("pendingSignIn");
       await handleUserDocument(result.user);
       return result.user;
-    } else {
-      console.log("❌ No redirect result");
-
-      if (pendingSignIn) {
-        const timestamp = parseInt(pendingSignIn);
-        const elapsed = Date.now() - timestamp;
-        console.log(`Time elapsed: ${elapsed}ms`);
-
-        if (elapsed > 30000) {
-          console.warn("Timeout - clearing pending flag");
-          localStorage.removeItem("pendingSignIn");
-        }
-      }
     }
-
     return null;
   } catch (error) {
-    console.error("=== REDIRECT ERROR ===");
-    console.error("Error:", error);
-    localStorage.removeItem("pendingSignIn");
+    console.error("Redirect sign-in check error:", error);
     return null;
   }
 };
 
 export const signOut = async (): Promise<void> => {
-  try {
-    localStorage.removeItem("pendingSignIn");
-    await firebaseSignOut(auth);
-  } catch (error) {
-    console.error("Error signing out:", error);
-    throw error;
-  }
+  await firebaseSignOut(auth);
 };
 
 export const getCurrentUser = (): FirebaseUser | null => {

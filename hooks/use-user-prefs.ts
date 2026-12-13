@@ -34,6 +34,8 @@ const DEFAULT_PREFS: UserPreferences = {
   cycleTrackingEnabled: false,
 };
 
+const PREFS_EVENT = "markly-prefs-updated";
+
 function storageKeyFor(uid: string) {
   return `markly-user-prefs-v2:${uid}`;
 }
@@ -111,8 +113,23 @@ export function useUserPrefs() {
         if (active) setLoaded(true);
       });
 
+    const onPrefsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ uid: string; prefs: UserPreferences }>)
+        .detail;
+      if (detail && detail.uid === user.uid) {
+        setPrefs(detail.prefs);
+        setLoaded(true);
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener(PREFS_EVENT, onPrefsUpdated);
+    }
+
     return () => {
       active = false;
+      if (typeof window !== "undefined") {
+        window.removeEventListener(PREFS_EVENT, onPrefsUpdated);
+      }
     };
   }, [user]);
 
@@ -127,6 +144,11 @@ export function useUserPrefs() {
         window.localStorage.setItem(
           storageKeyFor(user.uid),
           JSON.stringify(next),
+        );
+        window.dispatchEvent(
+          new CustomEvent(PREFS_EVENT, {
+            detail: { uid: user.uid, prefs: next },
+          }),
         );
       }
       if (user) {

@@ -6,6 +6,7 @@ import { useAuth } from "./use-auth";
 import {
   getDocument,
   setDocument,
+  deleteDocument,
   subscribeToDocuments,
 } from "@/lib/firebase/firestore";
 import {
@@ -14,7 +15,7 @@ import {
   FlowIntensity,
   calculateCycleSnapshot,
 } from "@/lib/cycle-engine";
-import { format, subDays } from "date-fns";
+import { format, subDays, differenceInDays, parseISO } from "date-fns";
 import { toast } from "sonner";
 
 const CYCLE_PROFILES = "cycleProfiles";
@@ -199,14 +200,171 @@ export function useCycle() {
     [user],
   );
 
+  const deleteDailyLog = useCallback(
+    async (dateStr: string) => {
+      if (!user) return;
+      const logId = `${user.uid}_${dateStr}`;
+      try {
+        await deleteDocument(CYCLE_LOGS, logId);
+        toast.success("Daily log deleted");
+      } catch {
+        toast.error("Failed to delete daily log");
+      }
+    },
+    [user],
+  );
+
+  // Flo-style multi-date period editor: mark or unmark any period days without wiping history
+  const savePeriodDates = useCallback(
+    async (selectedDates: string[]) => {
+      if (!user || !profile) return;
+      const sorted = Array.from(new Set(selectedDates)).sort();
+
+      // Group consecutive dates (gap <= 2 days) into distinct period cycles
+      const cycleGroups: string[][] = [];
+      for (const d of sorted) {
+        const lastGroup = cycleGroups[cycleGroups.length - 1];
+        if (
+          lastGroup &&
+          differenceInDays(parseISO(d), parseISO(lastGroup[lastGroup.length - 1])) <= 2
+        ) {
+          lastGroup.push(d);
+        } else {
+          cycleGroups.push([d]);
+        }
+      }
+
+      const startsFromLogs = cycleGroups.map((g) => g[0]);
+      const nextStarts =
+        startsFromLogs.length > 0
+          ? startsFromLogs
+          : profile.periodStarts || [profile.lastPeriodStart];
+
+      const nextProfile: CycleProfile = {
+        ...profile,
+        lastPeriodStart: nextStarts[nextStarts.length - 1],
+        periodStarts: nextStarts,
+      };
+      setProfile(nextProfile);
+
+      const selectedSet = new Set(sorted);
+      const writes: Promise<void>[] = [
+        setDocument(
+          CYCLE_PROFILES,
+          user.uid,
+          nextProfile as unknown as Record<string, unknown>,
+        ),
+      ];
+
+      // Add medium flow for newly marked period dates
+      for (const d of sorted) {
+        const existing = dailyLogsMap.get(d);
+        if (!existing || existing.flow === "none") {
+          writes.push(
+            setDocument(CYCLE_LOGS, `${user.uid}_${d}`, {
+              userId: user.uid,
+              date: d,
+              flow: "medium",
+              symptoms: existing?.symptoms || [],
+              ...(existing?.mood ? { mood: existing.mood } : {}),
+              ...(existing?.notes ? { notes: existing.notes } : {}),
+            }),
+          );
+        }
+      }
+
+      // Clear flow for previously marked period dates that were unchecked
+      for (const [d, log] of dailyLogsMap.entries()) {
+        if (log.flow && log.flow !== "none" && !selectedSet.has(d)) {
+          writes.push(
+            setDocument(CYCLE_LOGS, `${user.uid}_${d}`, {
+              userId: user.uid,
+              date: d,
+              flow: "none",
+              symptoms: log.symptoms || [],
+              ...(log.mood ? { mood: log.mood } : {}),
+              ...(log.notes ? { notes: log.notes } : {}),
+            }),
+          );
+        }
+      }
+
+      try {
+        await Promise.all(writes);
+        toast.success("Period dates updated");
+      } catch {
+        toast.error("Couldn't update period dates");
+      }
+    },
+    [user, profile, dailyLogsMap],
+  );
+
+  // All dates currently marked as period days (from flow logs or recorded starts)
+  const loggedPeriodDates = useMemo(() => {
+    const set = new Set<string>();
+    logs.forEach((l) => {
+      if (l.flow && l.flow !== "none") set.add(l.date);
+    });
+    return Array.from(set).sort();
+  }, [logs]);
+
+  // Flo-style recorded cycles history (newest first)
+  const recordedCycles = useMemo(() => {
+    const sortedDates = [...loggedPeriodDates];
+    const groups: string[][] = [];
+    for (const d of sortedDates) {
+      const last = groups[groups.length - 1];
+      if (
+        last &&
+        differenceInDays(parseISO(d), parseISO(last[last.length - 1])) <= 2
+      ) {
+        last.push(d);
+      } else {
+        groups.push([d]);
+      }
+    }
+
+    // Fallback to profile.periodStarts if user hasn't logged individual flow days yet
+    if (groups.length === 0 && profile?.periodStarts?.length) {
+      return [...profile.periodStarts]
+        .sort()
+        .map((start, idx, arr) => ({
+          startDate: start,
+          endDate: start,
+          periodDays: profile.averagePeriodLength || 5,
+          cycleLength:
+            idx < arr.length - 1
+              ? differenceInDays(parseISO(arr[idx + 1]), parseISO(start))
+              : undefined,
+        }))
+        .reverse();
+    }
+
+    return groups
+      .map((g, idx) => ({
+        startDate: g[0],
+        endDate: g[g.length - 1],
+        periodDays: g.length,
+        cycleLength:
+          idx < groups.length - 1
+            ? differenceInDays(parseISO(groups[idx + 1][0]), parseISO(g[0]))
+            : undefined,
+      }))
+      .reverse();
+  }, [loggedPeriodDates, profile]);
+
   return {
     profile,
     logs,
     dailyLogsMap,
+    loggedPeriodDates,
+    recordedCycles,
     snapshot,
     loading,
     updateSettings,
     logPeriodStart,
+    savePeriodDates,
     saveDailyLog,
+    deleteDailyLog,
   };
 }

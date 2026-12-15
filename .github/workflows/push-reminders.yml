@@ -2,8 +2,8 @@ name: Markly Push Reminders
 
 on:
   schedule:
-    # Runs every 15 minutes to dispatch due habit & daily digest push notifications
-    - cron: "*/15 * * * *"
+    # Runs every 5 minutes to dispatch due habit & daily digest push notifications
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 jobs:

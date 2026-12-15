@@ -7,6 +7,7 @@ import {
   collection,
   getDocs,
   deleteDoc,
+  setDoc,
   doc,
 } from "firebase/firestore";
 
@@ -58,7 +59,7 @@ function isDueInWindow(reminderTime: string, currentTotal: number): boolean {
   const [remHour, remMin] = reminderTime.split(":").map(Number);
   if (Number.isNaN(remHour) || Number.isNaN(remMin)) return false;
   const diff = currentTotal - (remHour * 60 + remMin);
-  return diff >= 0 && diff < 15;
+  return diff >= 0 && diff < 60;
 }
 
 const SLOT_TIMES: Record<string, string> = {
@@ -159,15 +160,27 @@ export async function GET(request: Request) {
       const { dateStr, totalMinutes } = getLocalDateAndMinutes(timezone);
       const userTrackers = trackersByUser.get(userId) || [];
 
+      const sentTagsForToday: string[] =
+        subData.sentTodayDate === dateStr && Array.isArray(subData.sentTags)
+          ? [...(subData.sentTags as string[])]
+          : [];
+      let tagsChanged = false;
+
       const unscored = userTrackers.filter((t) => {
         const count = entryCounts.get(`${t.id}_${dateStr}`) || 0;
         return count < Math.max(1, t.goalCount ?? 1);
       });
 
       const sendPush = async (payload: Record<string, string>) => {
+        const tag = payload.tag;
+        if (tag && sentTagsForToday.includes(tag)) return;
         try {
           await wp.sendNotification(subscription, JSON.stringify(payload));
           sent++;
+          if (tag) {
+            sentTagsForToday.push(tag);
+            tagsChanged = true;
+          }
         } catch (err: unknown) {
           const statusCode =
             typeof err === "object" && err !== null && "statusCode" in err
@@ -217,6 +230,14 @@ export async function GET(request: Request) {
           url: "/dashboard",
           tag: `digest-${dateStr}`,
         });
+      }
+
+      if (tagsChanged) {
+        await setDoc(
+          doc(db, "pushSubscriptions", subDoc.id),
+          { sentTodayDate: dateStr, sentTags: sentTagsForToday },
+          { merge: true },
+        ).catch(() => {});
       }
     }
 

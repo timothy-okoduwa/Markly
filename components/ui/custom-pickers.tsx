@@ -409,6 +409,46 @@ export function CustomTimePicker({
               </div>
             </div>
 
+            {/* Custom Minute Stepper + Direct Input */}
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+              <span className="text-[10px] font-semibold text-muted-foreground">
+                Minute
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Decrease minute"
+                  onClick={() => emitTime(h12, m === 0 ? 59 : m - 1, isPM)}
+                  className="flex h-7 w-7 items-center justify-center rounded-xl bg-muted text-foreground"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  aria-label="Custom minute"
+                  value={String(m).padStart(2, "0")}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) {
+                      const clamped = Math.max(0, Math.min(59, parsed));
+                      emitTime(h12, clamped, isPM);
+                    }
+                  }}
+                  className="w-10 h-7 rounded-xl bg-muted/70 text-center text-xs font-bold text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  aria-label="Increase minute"
+                  onClick={() => emitTime(h12, m === 59 ? 0 : m + 1, isPM)}
+                  className="flex h-7 w-7 items-center justify-center rounded-xl bg-muted text-foreground"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-4 gap-1.5">
               {[0, 15, 30, 45].map((min) => (
                 <button

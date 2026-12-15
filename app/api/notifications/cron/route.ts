@@ -44,7 +44,8 @@ function getLocalDateAndMinutes(timezone: string): {
     const y = parts.find((p) => p.type === "year")?.value ?? "2026";
     const m = parts.find((p) => p.type === "month")?.value ?? "01";
     const d = parts.find((p) => p.type === "day")?.value ?? "01";
-    const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+    let h = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+    if (h === 24) h = 0;
     const min = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
     return { dateStr: `${y}-${m}-${d}`, totalMinutes: h * 60 + min };
   } catch {
@@ -148,6 +149,13 @@ export async function GET(request: Request) {
 
     let sent = 0;
     let checked = 0;
+    const errors: string[] = [];
+    const details: Array<{
+      tz: string;
+      localMin: number;
+      unscored: number;
+      dueReminders: string[];
+    }> = [];
 
     for (const subDoc of subsSnap.docs) {
       checked++;
@@ -186,6 +194,8 @@ export async function GET(request: Request) {
             typeof err === "object" && err !== null && "statusCode" in err
               ? Number((err as { statusCode?: number }).statusCode)
               : 0;
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(`status=${statusCode}:${msg.slice(0, 80)}`);
           if (statusCode === 410 || statusCode === 404) {
             await deleteDoc(doc(db, "pushSubscriptions", subDoc.id)).catch(
               () => {},
@@ -239,9 +249,24 @@ export async function GET(request: Request) {
           { merge: true },
         ).catch(() => {});
       }
+
+      details.push({
+        tz: timezone,
+        localMin: totalMinutes,
+        unscored: unscored.length,
+        dueReminders: unscored
+          .filter((h) => h.reminderEnabled && h.reminderTime)
+          .map((h) => `${h.title}@${h.reminderTime}`),
+      });
     }
 
-    return NextResponse.json({ ok: true, sent, checked });
+    return NextResponse.json({
+      ok: true,
+      sent,
+      checked,
+      errors,
+      details,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Cron execution error";
     return NextResponse.json({ error: message }, { status: 500 });

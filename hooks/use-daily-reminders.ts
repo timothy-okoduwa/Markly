@@ -7,6 +7,7 @@ import { useAllEntries } from "./use-all-entries";
 import { useUserPrefs } from "./use-user-prefs";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { evaluateHabitReminder } from "@/lib/reminder-utils";
 
 const SLOT_TIME_MAP: Record<string, string> = {
   morning: "08:00",
@@ -54,19 +55,28 @@ export function useDailyReminders() {
         const doneCount = getCountForDate(tracker.id, todayStr);
         if (doneCount >= goal) continue;
 
-        const [h, m] = tracker.reminderTime.split(":").map(Number);
-        if (Number.isNaN(h) || Number.isNaN(m)) continue;
-        const targetMin = h * 60 + m;
-        const diff = nowMinutes - targetMin;
+        const { due, slotIndex } = evaluateHabitReminder({
+          reminderTime: tracker.reminderTime,
+          reminderIntervalMinutes: tracker.reminderIntervalMinutes,
+          reminderEndTime: tracker.reminderEndTime,
+          currentTotalMinutes: nowMinutes,
+          onceWindowMinutes: 15,
+        });
 
-        // Fire within a 15-minute window once per day
-        if (diff >= 0 && diff < 15) {
-          const sentKey = `markly-rem-${todayStr}-${tracker.id}`;
+        if (due) {
+          const tag =
+            slotIndex !== null
+              ? `habit-${tracker.id}-${todayStr}-slot-${slotIndex}`
+              : `habit-${tracker.id}-${todayStr}`;
+          const sentKey = `markly-${tag}`;
           if (!window.localStorage.getItem(sentKey)) {
             window.localStorage.setItem(sentKey, "1");
             const title = `${tracker.icon || "✨"} Time to score ${tracker.title}`;
-            const body = "Tap to log today's progress and keep your streak alive.";
-            notifyViaSW(title, body, `/trackers/${tracker.id}`, sentKey);
+            const body =
+              slotIndex !== null
+                ? `Recurring reminder (every ${tracker.reminderIntervalMinutes}m) — tap to log.`
+                : "Tap to log today's progress and keep your streak alive.";
+            notifyViaSW(title, body, `/trackers/${tracker.id}`, tag);
             toast.info(title, { description: body });
           }
         }

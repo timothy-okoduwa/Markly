@@ -1,6 +1,7 @@
 // app/api/notifications/cron/route.ts
 import { NextResponse } from "next/server";
 import { getWebPush } from "@/lib/push-server";
+import { evaluateHabitReminder } from "@/lib/reminder-utils";
 import { initializeApp, getApps } from "firebase/app";
 import {
   getFirestore,
@@ -129,6 +130,8 @@ export async function GET(request: Request) {
         goalCount?: number;
         reminderTime?: string;
         reminderEnabled?: boolean;
+        reminderIntervalMinutes?: number | null;
+        reminderEndTime?: string | null;
       }>
     >();
 
@@ -143,6 +146,8 @@ export async function GET(request: Request) {
         goalCount: data.goalCount ?? 1,
         reminderTime: data.reminderTime,
         reminderEnabled: data.reminderEnabled,
+        reminderIntervalMinutes: data.reminderIntervalMinutes ?? null,
+        reminderEndTime: data.reminderEndTime ?? null,
       });
       trackersByUser.set(data.userId, list);
     });
@@ -204,22 +209,35 @@ export async function GET(request: Request) {
         }
       };
 
-      // 1. Per-habit reminders (only if not yet scored today)
+      // 1. Per-habit reminders (only if not yet scored today / goal not met)
       for (const habit of unscored) {
-        if (
-          habit.reminderEnabled &&
-          habit.reminderTime &&
-          isDueInWindow(habit.reminderTime, totalMinutes)
-        ) {
-          await sendPush({
-            title: `${habit.icon ? `${habit.icon} ` : ""}${habit.title}`,
-            body: "Time to score today's habit in Markly — tap to check in!",
-            icon: "/android-chrome-192x192.png",
-            badge: "/android-chrome-192x192.png",
-            url: `/trackers/${habit.id}`,
-            tag: `habit-${habit.id}-${dateStr}`,
-          });
-        }
+        if (!habit.reminderEnabled || !habit.reminderTime) continue;
+        const { due, slotIndex } = evaluateHabitReminder({
+          reminderTime: habit.reminderTime,
+          reminderIntervalMinutes: habit.reminderIntervalMinutes,
+          reminderEndTime: habit.reminderEndTime,
+          currentTotalMinutes: totalMinutes,
+          onceWindowMinutes: 60,
+        });
+        if (!due) continue;
+
+        const tag =
+          slotIndex !== null
+            ? `habit-${habit.id}-${dateStr}-slot-${slotIndex}`
+            : `habit-${habit.id}-${dateStr}`;
+        const body =
+          slotIndex !== null
+            ? `Recurring check-in (every ${habit.reminderIntervalMinutes}m) — tap to log!`
+            : "Time to score today's habit in Markly — tap to check in!";
+
+        await sendPush({
+          title: `${habit.icon ? `${habit.icon} ` : ""}${habit.title}`,
+          body,
+          icon: "/android-chrome-192x192.png",
+          badge: "/android-chrome-192x192.png",
+          url: `/trackers/${habit.id}`,
+          tag,
+        });
       }
 
       // 2. Daily digest reminder slot if unscored habits remain
@@ -256,7 +274,11 @@ export async function GET(request: Request) {
         unscored: unscored.length,
         dueReminders: unscored
           .filter((h) => h.reminderEnabled && h.reminderTime)
-          .map((h) => `${h.title}@${h.reminderTime}`),
+          .map((h) =>
+            h.reminderIntervalMinutes
+              ? `${h.title}@${h.reminderTime}-${h.reminderEndTime || "22:00"}/every-${h.reminderIntervalMinutes}m`
+              : `${h.title}@${h.reminderTime}`,
+          ),
       });
     }
 

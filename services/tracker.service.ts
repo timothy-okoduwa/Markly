@@ -38,6 +38,8 @@ export class TrackerService {
       frequencyDays: input.frequencyDays,
       reminderTime: input.reminderTime,
       reminderEnabled: input.reminderEnabled ?? false,
+      reminderIntervalMinutes: input.reminderIntervalMinutes ?? null,
+      reminderEndTime: input.reminderEndTime ?? null,
       notes: input.notes,
       durationDays: input.durationDays,
     });

@@ -39,6 +39,16 @@ interface TrackerFormProps {
   onSubmit: (input: TrackerInput) => Promise<void>;
 }
 
+const INTERVAL_PRESETS = [
+  { label: "10m", value: 10 },
+  { label: "15m", value: 15 },
+  { label: "20m", value: 20 },
+  { label: "30m", value: 30 },
+  { label: "45m", value: 45 },
+  { label: "1h", value: 60 },
+  { label: "2h", value: 120 },
+];
+
 export function TrackerForm({
   open,
   onOpenChange,
@@ -53,6 +63,9 @@ export function TrackerForm({
   const [unit, setUnit] = useState("");
   const [reminderEnabled, setReminderEnabled] = useState(false);
   const [reminderTime, setReminderTime] = useState("18:00");
+  const [reminderMode, setReminderMode] = useState<"once" | "interval">("once");
+  const [reminderIntervalMinutes, setReminderIntervalMinutes] = useState(30);
+  const [reminderEndTime, setReminderEndTime] = useState("22:00");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -67,6 +80,10 @@ export function TrackerForm({
         setUnit(initialTracker.unit || "");
         setReminderEnabled(Boolean(initialTracker.reminderEnabled));
         setReminderTime(initialTracker.reminderTime || "18:00");
+        const existingInterval = initialTracker.reminderIntervalMinutes ?? 0;
+        setReminderMode(existingInterval > 0 ? "interval" : "once");
+        setReminderIntervalMinutes(existingInterval > 0 ? existingInterval : 30);
+        setReminderEndTime(initialTracker.reminderEndTime || "22:00");
         setNotes(initialTracker.notes || "");
       } else {
         setTitle("");
@@ -77,6 +94,9 @@ export function TrackerForm({
         setUnit("");
         setReminderEnabled(false);
         setReminderTime("18:00");
+        setReminderMode("once");
+        setReminderIntervalMinutes(30);
+        setReminderEndTime("22:00");
         setNotes("");
       }
     }
@@ -100,6 +120,14 @@ export function TrackerForm({
         unit: unit.trim() || undefined,
         reminderEnabled,
         reminderTime: reminderEnabled ? reminderTime : undefined,
+        reminderIntervalMinutes:
+          reminderEnabled && reminderMode === "interval"
+            ? Math.max(1, Math.min(720, Math.floor(reminderIntervalMinutes || 30)))
+            : null,
+        reminderEndTime:
+          reminderEnabled && reminderMode === "interval"
+            ? reminderEndTime
+            : null,
         notes: notes.trim() || undefined,
       });
       onOpenChange(false);
@@ -270,15 +298,158 @@ export function TrackerForm({
             </div>
 
             {reminderEnabled && (
-              <div className="flex items-center justify-between pt-1 border-t border-border/60">
-                <span className="text-xs font-medium text-foreground">
-                  Reminder time
-                </span>
-                <CustomTimePicker
-                  value={reminderTime}
-                  onChange={setReminderTime}
-                  ariaLabel="Reminder time"
-                />
+              <div className="space-y-3 pt-2 border-t border-border/60">
+                {/* Mode switcher: Once a day vs Recurring interval */}
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-background/70 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setReminderMode("once")}
+                    className={cn(
+                      "rounded-lg py-1.5 text-xs font-semibold transition-all",
+                      reminderMode === "once"
+                        ? "bg-foreground text-background shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Once a day
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReminderMode("interval");
+                      if (!initialTracker?.reminderTime && reminderTime === "18:00") {
+                        setReminderTime("08:00");
+                      }
+                    }}
+                    className={cn(
+                      "rounded-lg py-1.5 text-xs font-semibold transition-all",
+                      reminderMode === "interval"
+                        ? "bg-foreground text-background shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Repeat every…
+                  </button>
+                </div>
+
+                {reminderMode === "once" ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-foreground">
+                      Reminder time
+                    </span>
+                    <CustomTimePicker
+                      value={reminderTime}
+                      onChange={setReminderTime}
+                      ariaLabel="Reminder time"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <span className="text-xs font-medium text-foreground">
+                        Repeat interval
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {INTERVAL_PRESETS.map((preset) => (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            onClick={() => setReminderIntervalMinutes(preset.value)}
+                            className={cn(
+                              "rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all border",
+                              reminderIntervalMinutes === preset.value
+                                ? "bg-foreground text-background border-foreground"
+                                : "bg-background/70 text-foreground border-border/60 hover:bg-background",
+                            )}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] text-muted-foreground">
+                          Custom minutes
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReminderIntervalMinutes((prev) =>
+                                Math.max(1, prev - 5),
+                              )
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-full bg-background/80 hover:bg-background border border-border/60"
+                            aria-label="Decrease interval minutes"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <div className="flex items-center gap-1 rounded-full bg-background/80 border border-border/60 px-2.5 h-7">
+                            <input
+                              type="number"
+                              min={1}
+                              max={720}
+                              value={reminderIntervalMinutes}
+                              onChange={(e) => {
+                                const v = Number(e.target.value);
+                                if (!Number.isNaN(v)) {
+                                  setReminderIntervalMinutes(
+                                    Math.max(1, Math.min(720, Math.floor(v))),
+                                  );
+                                }
+                              }}
+                              aria-label="Custom interval in minutes"
+                              className="w-10 bg-transparent text-center text-xs font-bold tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <span className="text-[11px] text-muted-foreground">
+                              min
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReminderIntervalMinutes((prev) =>
+                                Math.min(720, prev + 5),
+                              )
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-full bg-background/80 hover:bg-background border border-border/60"
+                            aria-label="Increase interval minutes"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground block">
+                          Starts at
+                        </span>
+                        <CustomTimePicker
+                          value={reminderTime}
+                          onChange={setReminderTime}
+                          ariaLabel="Start time"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground block">
+                          Stops at
+                        </span>
+                        <CustomTimePicker
+                          value={reminderEndTime}
+                          onChange={setReminderEndTime}
+                          ariaLabel="End time"
+                        />
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground leading-snug">
+                      Repeats every {reminderIntervalMinutes} min between{" "}
+                      {reminderTime} and {reminderEndTime} until your daily goal
+                      is met.
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>

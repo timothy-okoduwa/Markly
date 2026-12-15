@@ -43,6 +43,8 @@ export interface Tracker {
   frequencyDays?: number[]; // 0=Sun..6=Sat; empty/undefined = daily
   reminderTime?: string; // "HH:mm"
   reminderEnabled?: boolean;
+  reminderIntervalMinutes?: number | null; // null/0 = once daily; >0 = repeat every N mins
+  reminderEndTime?: string | null; // "HH:mm" end of recurring window
   notes?: string;
   durationDays?: number;
   createdAt: Timestamp;
@@ -61,6 +63,8 @@ export interface TrackerInput {
   frequencyDays?: number[];
   reminderTime?: string;
   reminderEnabled?: boolean;
+  reminderIntervalMinutes?: number | null;
+  reminderEndTime?: string | null;
   notes?: string;
   durationDays?: number;
 }
